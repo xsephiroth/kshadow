@@ -1,0 +1,1160 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CalculatedIndicators,
+  IndicatorSettings,
+  KLineBar,
+  TradeRecord,
+} from '../types/trading';
+import {
+  formatPrice,
+  formatSignedPct,
+  formatVolume,
+  isLimitDown,
+  isLimitUp,
+} from '../utils/format';
+
+interface KlineChartProps {
+  bars: KLineBar[]; // Visible bars (up to current training day, or all bars in review mode)
+  indicators: CalculatedIndicators;
+  settings: IndicatorSettings;
+  trades: TradeRecord[];
+  avgCost: number | null;
+  isDark: boolean;
+  blindMode?: boolean;
+  trainingStartIndex: number;
+  reviewEndIndex?: number | null; // Set when in review mode after round ends
+  visibleCount: number;
+  onVisibleCountChange: (next: number) => void;
+  focusBarIndex?: number | null;
+  onFocusHandled?: () => void;
+  priceLimitPct?: number;
+}
+
+interface PaneRect {
+  top: number;
+  height: number;
+  bottom: number;
+  label: string;
+}
+
+const RIGHT_AXIS_W = 68;
+const LEFT_PAD = 10;
+const BOTTOM_AXIS_H = 24;
+const MIN_VISIBLE = 12;
+const MAX_VISIBLE = 300;
+
+export const KlineChart: React.FC<KlineChartProps> = ({
+  bars,
+  indicators,
+  settings,
+  trades,
+  avgCost,
+  isDark,
+  blindMode = false,
+  trainingStartIndex,
+  reviewEndIndex = null,
+  visibleCount,
+  onVisibleCountChange,
+  focusBarIndex = null,
+  onFocusHandled,
+  priceLimitPct = 10,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ width: 900, height: 520 });
+  const [rightOffset, setRightOffset] = useState(0); // How many bars from the latest end
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null); // Global bar index
+  const [hoverY, setHoverY] = useState<number | null>(null);
+  const dragState = useRef<{ active: boolean; startX: number; startOffset: number }>({
+    active: false,
+    startX: 0,
+    startOffset: 0,
+  });
+  const pinchState = useRef<{ active: boolean; startDist: number; startCount: number }>({
+    active: false,
+    startDist: 0,
+    startCount: visibleCount,
+  });
+  const prevLenRef = useRef(bars.length);
+
+  // When a new day arrives during training, snap back to latest bar if user wasn't far back
+  useEffect(() => {
+    if (bars.length > prevLenRef.current) {
+      if (rightOffset <= 3) {
+        setRightOffset(0);
+      }
+    }
+    prevLenRef.current = bars.length;
+  }, [bars.length, rightOffset]);
+
+  // Reset rightOffset if focusBarIndex is requested
+  useEffect(() => {
+    if (focusBarIndex !== null && bars.length > 0) {
+      const half = Math.floor(visibleCount / 2);
+      const desiredEnd = Math.min(bars.length - 1, focusBarIndex + half);
+      const offset = Math.max(0, bars.length - 1 - desiredEnd);
+      setRightOffset(offset);
+      setHoverIdx(focusBarIndex);
+      if (onFocusHandled) {
+        const timer = window.setTimeout(onFocusHandled, 120);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [focusBarIndex, bars.length, visibleCount, onFocusHandled]);
+
+  // ResizeObserver for sharp dynamic sizing
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.floor(entry.contentRect.width);
+        const h = Math.floor(entry.contentRect.height);
+        if (w > 100 && h > 100) {
+          setSize({ width: w, height: h });
+        }
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Compute clamped visible slice indices
+  const view = useMemo(() => {
+    const total = bars.length;
+    if (total === 0) {
+      return { startIdx: 0, endIdx: -1, count: 0, maxOffset: 0 };
+    }
+    const clampedVis = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, visibleCount));
+    const maxOffset = Math.max(0, total - Math.min(clampedVis, total));
+    const clampedOffset = Math.max(0, Math.min(maxOffset, rightOffset));
+    const endIdx = total - 1 - clampedOffset;
+    const startIdx = Math.max(0, endIdx - clampedVis + 1);
+    return {
+      startIdx,
+      endIdx,
+      count: endIdx - startIdx + 1,
+      maxOffset,
+      clampedVis,
+    };
+  }, [bars.length, visibleCount, rightOffset]);
+
+  // Index trades by barIndex for fast rendering
+  const tradesByBar = useMemo(() => {
+    const map = new Map<number, TradeRecord[]>();
+    for (const t of trades) {
+      const list = map.get(t.barIndex) ?? [];
+      list.push(t);
+      map.set(t.barIndex, list);
+    }
+    return map;
+  }, [trades]);
+
+  // Palette based on theme (A-share convention: Red = Up, Green = Down)
+  const palette = useMemo(() => {
+    if (isDark) {
+      return {
+        bg: '#0d1117',
+        grid: 'rgba(148, 163, 184, 0.08)',
+        border: 'rgba(148, 163, 184, 0.16)',
+        axisText: '#8b949e',
+        textPrimary: '#e6edf3',
+        textMuted: '#7d8590',
+        up: '#e5484d',
+        down: '#20b27c',
+        doji: '#94a3b8',
+        crosshair: 'rgba(203, 213, 225, 0.45)',
+        tagBg: '#1f2937',
+        tagText: '#f8fafc',
+        costLine: '#f59e0b',
+        priceLine: '#60a5fa',
+        boundaryLine: 'rgba(96, 165, 250, 0.5)',
+        reviewOverlay: 'rgba(59, 130, 246, 0.04)',
+        volMa5: '#f59e0b',
+        volMa10: '#38bdf8',
+        dif: '#e2e8f0',
+        dea: '#f59e0b',
+        k: '#e2e8f0',
+        d: '#f59e0b',
+        j: '#e879f9',
+      };
+    }
+    return {
+      bg: '#ffffff',
+      grid: 'rgba(15, 23, 42, 0.06)',
+      border: 'rgba(15, 23, 42, 0.12)',
+      axisText: '#64748b',
+      textPrimary: '#0f172a',
+      textMuted: '#64748b',
+      up: '#dc2626',
+      down: '#059669',
+      doji: '#64748b',
+      crosshair: 'rgba(71, 85, 105, 0.45)',
+      tagBg: '#0f172a',
+      tagText: '#f8fafc',
+      costLine: '#d97706',
+      priceLine: '#2563eb',
+      boundaryLine: 'rgba(37, 99, 235, 0.45)',
+      reviewOverlay: 'rgba(37, 99, 235, 0.035)',
+      volMa5: '#d97706',
+      volMa10: '#0284c7',
+      dif: '#0f172a',
+      dea: '#d97706',
+      k: '#0f172a',
+      d: '#d97706',
+      j: '#a21caf',
+    };
+  }, [isDark]);
+
+  // Compute pane vertical layout
+  const layout = useMemo(() => {
+    const plotW = Math.max(100, size.width - LEFT_PAD - RIGHT_AXIS_W);
+    const totalH = Math.max(200, size.height - BOTTOM_AXIS_H);
+
+    const hasVol = settings.showVolume;
+    const hasMacd = settings.showMACD;
+    const hasKdj = settings.showKDJ;
+
+    let mainRatio = 1;
+    let volRatio = hasVol ? 0.16 : 0;
+    let macdRatio = hasMacd ? (hasKdj ? 0.17 : 0.24) : 0;
+    let kdjRatio = hasKdj ? (hasMacd ? 0.17 : 0.24) : 0;
+
+    mainRatio = 1 - volRatio - macdRatio - kdjRatio;
+
+    let cursorY = 0;
+    const panes: Record<'main' | 'vol' | 'macd' | 'kdj', PaneRect | null> = {
+      main: null,
+      vol: null,
+      macd: null,
+      kdj: null,
+    };
+
+    const mainH = Math.floor(totalH * mainRatio);
+    panes.main = { top: cursorY, height: mainH, bottom: cursorY + mainH, label: 'MAIN' };
+    cursorY += mainH;
+
+    if (hasVol) {
+      const h = Math.floor(totalH * volRatio);
+      panes.vol = { top: cursorY, height: h, bottom: cursorY + h, label: 'VOL' };
+      cursorY += h;
+    }
+    if (hasMacd) {
+      const h = Math.floor(totalH * macdRatio);
+      panes.macd = { top: cursorY, height: h, bottom: cursorY + h, label: 'MACD' };
+      cursorY += h;
+    }
+    if (hasKdj) {
+      const h = totalH - cursorY;
+      panes.kdj = { top: cursorY, height: h, bottom: totalH, label: 'KDJ' };
+    } else if (panes.macd) {
+      panes.macd.height = totalH - panes.macd.top;
+      panes.macd.bottom = totalH;
+    } else if (panes.vol) {
+      panes.vol.height = totalH - panes.vol.top;
+      panes.vol.bottom = totalH;
+    } else if (panes.main) {
+      panes.main.height = totalH;
+      panes.main.bottom = totalH;
+    }
+
+    return { plotW, totalH, panes };
+  }, [size.width, size.height, settings.showVolume, settings.showMACD, settings.showKDJ]);
+
+  // Draw the entire synchronized chart
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size.width * dpr;
+    canvas.height = size.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Clear canvas
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, size.width, size.height);
+
+    if (view.count === 0 || !layout.panes.main) return;
+
+    const { plotW, totalH, panes } = layout;
+    const mainPane = layout.panes.main;
+    const stepX = plotW / Math.max(view.count, 1);
+    const barW = Math.max(1.5, Math.min(38, stepX * 0.72));
+    const xAt = (globalIdx: number) =>
+      LEFT_PAD + (globalIdx - view.startIdx + 0.5) * stepX;
+
+    // 1. Subtle shade for post-training future bars in Review mode
+    if (reviewEndIndex !== null && reviewEndIndex < view.endIdx) {
+      const xStart =
+        reviewEndIndex < view.startIdx ? LEFT_PAD : xAt(reviewEndIndex) + stepX / 2;
+      ctx.fillStyle = palette.reviewOverlay;
+      ctx.fillRect(xStart, 0, LEFT_PAD + plotW - xStart, totalH);
+    }
+
+    // 2. Vertical date gridlines & bottom X-axis labels
+    const maxLabels = Math.max(4, Math.floor(plotW / 110));
+    const labelStep = Math.max(1, Math.ceil(view.count / maxLabels));
+    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = view.startIdx; i <= view.endIdx; i++) {
+      if ((i - view.startIdx) % labelStep === 0 || i === view.endIdx) {
+        if (i !== view.endIdx && view.endIdx - i < labelStep * 0.45) continue;
+        const x = Math.round(xAt(i)) + 0.5;
+        ctx.strokeStyle = palette.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, totalH);
+        ctx.stroke();
+
+        const rawDate = bars[i].date;
+        const dateLabel = blindMode ? `D${i - trainingStartIndex + 1}` : rawDate.slice(2);
+        const displayLabel =
+          blindMode && i < trainingStartIndex ? `H${trainingStartIndex - i}` : dateLabel;
+        ctx.fillStyle = palette.axisText;
+        ctx.fillText(displayLabel, Math.max(30, Math.min(LEFT_PAD + plotW - 24, x)), totalH + BOTTOM_AXIS_H / 2);
+      }
+    }
+
+    // Training start boundary line
+    if (trainingStartIndex >= view.startIdx && trainingStartIndex <= view.endIdx) {
+      const bx = xAt(trainingStartIndex) - stepX / 2;
+      ctx.save();
+      ctx.strokeStyle = palette.boundaryLine;
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx, totalH);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Review end boundary line
+    if (
+      reviewEndIndex !== null &&
+      reviewEndIndex >= view.startIdx &&
+      reviewEndIndex <= view.endIdx
+    ) {
+      const bx = xAt(reviewEndIndex) + stepX / 2;
+      ctx.save();
+      ctx.strokeStyle = palette.costLine;
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx, totalH);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active inspection index
+    const activeIdx =
+      hoverIdx !== null && hoverIdx >= 0 && hoverIdx < bars.length ? hoverIdx : view.endIdx;
+
+    // 3. Draw MAIN K-line pane
+    const mainTopPad = 28;
+    const mainBottomPad = 22;
+    const mainInnerH = Math.max(40, mainPane.height - mainTopPad - mainBottomPad);
+
+    let minPrice = Infinity;
+    let maxPrice = -Infinity;
+    for (let i = view.startIdx; i <= view.endIdx; i++) {
+      const b = bars[i];
+      if (b.low < minPrice) minPrice = b.low;
+      if (b.high > maxPrice) maxPrice = b.high;
+      for (const ma of settings.mas) {
+        if (!ma.enabled) continue;
+        const val = indicators.maSeries[ma.id]?.[i];
+        if (val !== null && val !== undefined) {
+          if (val < minPrice) minPrice = val;
+          if (val > maxPrice) maxPrice = val;
+        }
+      }
+    }
+    if (avgCost !== null && avgCost > 0) {
+      // Only stretch gently if avgCost is reasonably close (within 35%)
+      if (avgCost >= minPrice * 0.65 && avgCost <= maxPrice * 1.35) {
+        minPrice = Math.min(minPrice, avgCost);
+        maxPrice = Math.max(maxPrice, avgCost);
+      }
+    }
+    if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice)) {
+      minPrice = 0;
+      maxPrice = 100;
+    }
+    const priceSpan = Math.max(0.01, maxPrice - minPrice);
+    minPrice -= priceSpan * 0.06;
+    maxPrice += priceSpan * 0.06;
+    const yPrice = (p: number) =>
+      mainPane.top + mainTopPad + ((maxPrice - p) / (maxPrice - minPrice)) * mainInnerH;
+
+    // Horizontal gridlines & right price axis
+    const priceTicks = 5;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '11px "JetBrains Mono", monospace';
+    for (let t = 0; t <= priceTicks; t++) {
+      const p = minPrice + ((maxPrice - minPrice) * t) / priceTicks;
+      const y = Math.round(yPrice(p)) + 0.5;
+      ctx.strokeStyle = palette.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(LEFT_PAD, y);
+      ctx.lineTo(LEFT_PAD + plotW, y);
+      ctx.stroke();
+
+      ctx.fillStyle = palette.axisText;
+      ctx.fillText(formatPrice(p), LEFT_PAD + plotW + 8, y);
+    }
+
+    // Draw Moving Averages
+    for (const ma of settings.mas) {
+      if (!ma.enabled) continue;
+      const series = indicators.maSeries[ma.id];
+      if (!series) continue;
+      ctx.beginPath();
+      ctx.strokeStyle = ma.color;
+      ctx.lineWidth = 1.35;
+      let started = false;
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        const val = series[i];
+        if (val === null || val === undefined) continue;
+        const x = xAt(i);
+        const y = yPrice(val);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // Draw Candlesticks
+    for (let i = view.startIdx; i <= view.endIdx; i++) {
+      const b = bars[i];
+      const x = xAt(i);
+      const isUp = b.close > b.open;
+      const isFlat = b.close === b.open;
+      const prevClose = i > 0 ? bars[i - 1].close : b.open;
+      const color = isFlat
+        ? b.close >= prevClose
+          ? palette.up
+          : palette.down
+        : isUp
+        ? palette.up
+        : palette.down;
+
+      const yHigh = yPrice(b.high);
+      const yLow = yPrice(b.low);
+      const yOpen = yPrice(b.open);
+      const yClose = yPrice(b.close);
+
+      // Highlight band for focused/hovered trade date
+      if (i === focusBarIndex) {
+        ctx.fillStyle = isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.18)';
+        ctx.fillRect(x - stepX / 2, mainPane.top, stepX, totalH - mainPane.top);
+      }
+
+      // Wick
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      const wickX = Math.round(x) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(wickX, yHigh);
+      ctx.lineTo(wickX, yLow);
+      ctx.stroke();
+
+      // Body
+      const bodyTop = Math.min(yOpen, yClose);
+      const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
+      ctx.fillStyle = color;
+      if (isUp && barW >= 4) {
+        // Solid crisp A-share red bullish body (with slightly cleaner contrast)
+        ctx.fillRect(x - barW / 2, bodyTop, barW, bodyH);
+      } else {
+        ctx.fillRect(x - barW / 2, bodyTop, barW, bodyH);
+      }
+
+      // Draw trade markers (B / S)
+      const barTrades = tradesByBar.get(i);
+      if (barTrades && barTrades.length > 0) {
+        for (let k = 0; k < barTrades.length; k++) {
+          const t = barTrades[k];
+          const isBuy = t.side === 'buy';
+          const markerY = isBuy
+            ? Math.min(mainPane.bottom - 10, yLow + 13 + k * 15)
+            : Math.max(mainPane.top + 34, yHigh - 13 - k * 15);
+          ctx.fillStyle = isBuy ? palette.up : palette.down;
+          ctx.beginPath();
+          if (isBuy) {
+            ctx.moveTo(x, markerY - 6);
+            ctx.lineTo(x - 5.5, markerY + 4);
+            ctx.lineTo(x + 5.5, markerY + 4);
+          } else {
+            ctx.moveTo(x, markerY + 6);
+            ctx.lineTo(x - 5.5, markerY - 4);
+            ctx.lineTo(x + 5.5, markerY - 4);
+          }
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.font = 'bold 10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = isBuy ? palette.up : palette.down;
+          ctx.fillText(isBuy ? 'B' : 'S', x, isBuy ? markerY + 11 : markerY - 11);
+        }
+      }
+    }
+
+    // Avg cost horizontal dashed line (only when holding)
+    if (avgCost !== null && avgCost > 0 && avgCost >= minPrice && avgCost <= maxPrice) {
+      const cy = Math.round(yPrice(avgCost)) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = palette.costLine;
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(LEFT_PAD, cy);
+      ctx.lineTo(LEFT_PAD + plotW, cy);
+      ctx.stroke();
+      ctx.restore();
+
+      // Axis badge for cost
+      ctx.fillStyle = palette.costLine;
+      ctx.fillRect(LEFT_PAD + plotW + 2, cy - 8, RIGHT_AXIS_W - 4, 16);
+      ctx.fillStyle = '#0d1117';
+      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(formatPrice(avgCost), LEFT_PAD + plotW + 7, cy);
+    }
+
+    // Last visible close dashed line
+    const latestBar = bars[bars.length - 1];
+    const ly = Math.round(yPrice(latestBar.close)) + 0.5;
+    if (ly >= mainPane.top && ly <= mainPane.bottom) {
+      ctx.save();
+      ctx.strokeStyle = palette.priceLine;
+      ctx.setLineDash([2, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(LEFT_PAD, ly);
+      ctx.lineTo(LEFT_PAD + plotW, ly);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = palette.priceLine;
+      ctx.fillRect(LEFT_PAD + plotW + 2, ly - 8, RIGHT_AXIS_W - 4, 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(formatPrice(latestBar.close), LEFT_PAD + plotW + 7, ly);
+    }
+
+    // Top-left MA readout strip inside main pane
+    let lx = LEFT_PAD + 4;
+    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for (const ma of settings.mas) {
+      if (!ma.enabled) continue;
+      const val = indicators.maSeries[ma.id]?.[activeIdx];
+      const prefix = ma.type === 'EMA' ? `EMA${ma.period}` : `MA${ma.period}`;
+      const text = `${prefix}:${val !== null && val !== undefined ? formatPrice(val) : '--'}`;
+      ctx.fillStyle = ma.color;
+      ctx.fillText(text, lx, mainPane.top + 8);
+      lx += ctx.measureText(text).width + 12;
+      if (lx > LEFT_PAD + plotW - 80) break;
+    }
+
+    // Pane separator line
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, mainPane.bottom + 0.5);
+    ctx.lineTo(size.width, mainPane.bottom + 0.5);
+    ctx.stroke();
+
+    // 4. Draw VOLUME pane
+    if (panes.vol) {
+      const vp = panes.vol;
+      const vTopPad = 20;
+      const vInnerH = Math.max(20, vp.height - vTopPad - 4);
+      let maxVol = 1;
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        maxVol = Math.max(
+          maxVol,
+          bars[i].volume,
+          indicators.volMa5[i] ?? 0,
+          indicators.volMa10[i] ?? 0
+        );
+      }
+      const yVol = (v: number) => vp.bottom - 4 - (v / maxVol) * vInnerH;
+
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        const b = bars[i];
+        const x = xAt(i);
+        const prevClose = i > 0 ? bars[i - 1].close : b.open;
+        const isUp = b.close > b.open || (b.close === b.open && b.close >= prevClose);
+        const h = Math.max(1, (b.volume / maxVol) * vInnerH);
+        ctx.fillStyle = isUp ? `${palette.up}cc` : `${palette.down}cc`;
+        ctx.fillRect(x - barW / 2, vp.bottom - 4 - h, barW, h);
+      }
+
+      // VOL MA5 & MA10
+      const drawVolLine = (series: (number | null)[], color: string) => {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.1;
+        let started = false;
+        for (let i = view.startIdx; i <= view.endIdx; i++) {
+          const val = series[i];
+          if (val === null) continue;
+          const x = xAt(i);
+          const y = yVol(val);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      };
+      drawVolLine(indicators.volMa5, palette.volMa5);
+      drawVolLine(indicators.volMa10, palette.volMa10);
+
+      // Axis label
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = palette.axisText;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(formatVolume(maxVol), LEFT_PAD + plotW + 8, vp.top + vTopPad);
+
+      // Top-left readout
+      const aVol = bars[activeIdx]?.volume ?? 0;
+      const aV5 = indicators.volMa5[activeIdx];
+      const aV10 = indicators.volMa10[activeIdx];
+      let vx = LEFT_PAD + 4;
+      ctx.font = '11px "JetBrains Mono", monospace';
+      const vTxt = `VOL:${formatVolume(aVol)}`;
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(vTxt, vx, vp.top + 5);
+      vx += ctx.measureText(vTxt).width + 12;
+
+      const m5Txt = `MA5:${formatVolume(aV5)}`;
+      ctx.fillStyle = palette.volMa5;
+      ctx.fillText(m5Txt, vx, vp.top + 5);
+      vx += ctx.measureText(m5Txt).width + 12;
+
+      const m10Txt = `MA10:${formatVolume(aV10)}`;
+      ctx.fillStyle = palette.volMa10;
+      ctx.fillText(m10Txt, vx, vp.top + 5);
+
+      ctx.strokeStyle = palette.border;
+      ctx.beginPath();
+      ctx.moveTo(0, vp.bottom + 0.5);
+      ctx.lineTo(size.width, vp.bottom + 0.5);
+      ctx.stroke();
+    }
+
+    // 5. Draw MACD pane
+    if (panes.macd) {
+      const mp = panes.macd;
+      const topPad = 20;
+      const botPad = 6;
+      const innerH = Math.max(24, mp.height - topPad - botPad);
+
+      let maxAbs = 0.01;
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        const pt = indicators.macd[i];
+        if (!pt) continue;
+        maxAbs = Math.max(
+          maxAbs,
+          Math.abs(pt.dif ?? 0),
+          Math.abs(pt.dea ?? 0),
+          Math.abs(pt.macd ?? 0)
+        );
+      }
+      maxAbs *= 1.12;
+      const yMacd = (v: number) => mp.top + topPad + ((maxAbs - v) / (maxAbs * 2)) * innerH;
+      const zeroY = Math.round(yMacd(0)) + 0.5;
+
+      // Zero line
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(LEFT_PAD, zeroY);
+      ctx.lineTo(LEFT_PAD + plotW, zeroY);
+      ctx.stroke();
+
+      // MACD Histogram bars
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        const val = indicators.macd[i]?.macd ?? 0;
+        const x = xAt(i);
+        const y = yMacd(val);
+        const histW = Math.max(1.2, Math.min(14, barW * 0.65));
+        ctx.fillStyle = val >= 0 ? palette.up : palette.down;
+        ctx.fillRect(x - histW / 2, Math.min(zeroY, y), histW, Math.max(1, Math.abs(y - zeroY)));
+      }
+
+      // DIF & DEA lines
+      const drawMacdLine = (field: 'dif' | 'dea', color: string) => {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.25;
+        let started = false;
+        for (let i = view.startIdx; i <= view.endIdx; i++) {
+          const val = indicators.macd[i]?.[field];
+          if (val === null || val === undefined) continue;
+          const x = xAt(i);
+          const y = yMacd(val);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      };
+      drawMacdLine('dif', palette.dif);
+      drawMacdLine('dea', palette.dea);
+
+      // Right axis ticks
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = palette.axisText;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(maxAbs.toFixed(2), LEFT_PAD + plotW + 8, mp.top + topPad + 2);
+      ctx.fillText('0.00', LEFT_PAD + plotW + 8, zeroY);
+      ctx.fillText((-maxAbs).toFixed(2), LEFT_PAD + plotW + 8, mp.bottom - botPad - 2);
+
+      // Top-left readout
+      const am = indicators.macd[activeIdx];
+      let mx = LEFT_PAD + 4;
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'top';
+      const title = `MACD(${settings.macd.fast},${settings.macd.slow},${settings.macd.signal})`;
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(title, mx, mp.top + 5);
+      mx += ctx.measureText(title).width + 12;
+
+      const difTxt = `DIF:${am?.dif !== null && am?.dif !== undefined ? am.dif.toFixed(3) : '--'}`;
+      ctx.fillStyle = palette.dif;
+      ctx.fillText(difTxt, mx, mp.top + 5);
+      mx += ctx.measureText(difTxt).width + 12;
+
+      const deaTxt = `DEA:${am?.dea !== null && am?.dea !== undefined ? am.dea.toFixed(3) : '--'}`;
+      ctx.fillStyle = palette.dea;
+      ctx.fillText(deaTxt, mx, mp.top + 5);
+      mx += ctx.measureText(deaTxt).width + 12;
+
+      const mVal = am?.macd ?? null;
+      const mTxt = `MACD:${mVal !== null ? mVal.toFixed(3) : '--'}`;
+      ctx.fillStyle = mVal !== null && mVal >= 0 ? palette.up : palette.down;
+      ctx.fillText(mTxt, mx, mp.top + 5);
+
+      ctx.strokeStyle = palette.border;
+      ctx.beginPath();
+      ctx.moveTo(0, mp.bottom + 0.5);
+      ctx.lineTo(size.width, mp.bottom + 0.5);
+      ctx.stroke();
+    }
+
+    // 6. Draw KDJ pane
+    if (panes.kdj) {
+      const kp = panes.kdj;
+      const topPad = 20;
+      const botPad = 6;
+      const innerH = Math.max(24, kp.height - topPad - botPad);
+
+      let minK = 0;
+      let maxK = 100;
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        const pt = indicators.kdj[i];
+        if (!pt) continue;
+        if (pt.j !== null) {
+          minK = Math.min(minK, pt.j);
+          maxK = Math.max(maxK, pt.j);
+        }
+      }
+      const spanK = Math.max(20, maxK - minK);
+      minK -= spanK * 0.06;
+      maxK += spanK * 0.06;
+      const yKdj = (v: number) => kp.top + topPad + ((maxK - v) / (maxK - minK)) * innerH;
+
+      // Reference lines 20 / 50 / 80
+      ctx.save();
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = palette.grid;
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = palette.axisText;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (const ref of [20, 50, 80]) {
+        const ry = Math.round(yKdj(ref)) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(LEFT_PAD, ry);
+        ctx.lineTo(LEFT_PAD + plotW, ry);
+        ctx.stroke();
+        ctx.fillText(String(ref), LEFT_PAD + plotW + 8, ry);
+      }
+      ctx.restore();
+
+      const drawKdjLine = (field: 'k' | 'd' | 'j', color: string) => {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.25;
+        let started = false;
+        for (let i = view.startIdx; i <= view.endIdx; i++) {
+          const val = indicators.kdj[i]?.[field];
+          if (val === null || val === undefined) continue;
+          const x = xAt(i);
+          const y = yKdj(val);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      };
+      drawKdjLine('k', palette.k);
+      drawKdjLine('d', palette.d);
+      drawKdjLine('j', palette.j);
+
+      // Top-left readout
+      const ak = indicators.kdj[activeIdx];
+      let kx = LEFT_PAD + 4;
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'top';
+      const title = `KDJ(${settings.kdj.n},${settings.kdj.m1},${settings.kdj.m2})`;
+      ctx.fillStyle = palette.textMuted;
+      ctx.fillText(title, kx, kp.top + 5);
+      kx += ctx.measureText(title).width + 12;
+
+      const kTxt = `K:${ak?.k !== null && ak?.k !== undefined ? ak.k.toFixed(1) : '--'}`;
+      ctx.fillStyle = palette.k;
+      ctx.fillText(kTxt, kx, kp.top + 5);
+      kx += ctx.measureText(kTxt).width + 12;
+
+      const dTxt = `D:${ak?.d !== null && ak?.d !== undefined ? ak.d.toFixed(1) : '--'}`;
+      ctx.fillStyle = palette.d;
+      ctx.fillText(dTxt, kx, kp.top + 5);
+      kx += ctx.measureText(dTxt).width + 12;
+
+      const jTxt = `J:${ak?.j !== null && ak?.j !== undefined ? ak.j.toFixed(1) : '--'}`;
+      ctx.fillStyle = palette.j;
+      ctx.fillText(jTxt, kx, kp.top + 5);
+
+      ctx.strokeStyle = palette.border;
+      ctx.beginPath();
+      ctx.moveTo(0, kp.bottom + 0.5);
+      ctx.lineTo(size.width, kp.bottom + 0.5);
+      ctx.stroke();
+    }
+
+    // 7. Right axis vertical divider
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(LEFT_PAD + plotW + 0.5, 0);
+    ctx.lineTo(LEFT_PAD + plotW + 0.5, totalH);
+    ctx.stroke();
+
+    // Bottom axis top divider
+    ctx.beginPath();
+    ctx.moveTo(0, totalH + 0.5);
+    ctx.lineTo(size.width, totalH + 0.5);
+    ctx.stroke();
+
+    // 8. Synchronized crosshair overlay
+    if (hoverIdx !== null && hoverIdx >= view.startIdx && hoverIdx <= view.endIdx) {
+      const cx = Math.round(xAt(hoverIdx)) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = palette.crosshair;
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, 0);
+      ctx.lineTo(cx, totalH);
+      ctx.stroke();
+
+      if (hoverY !== null && hoverY >= 0 && hoverY <= totalH) {
+        const cy = Math.round(hoverY) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(LEFT_PAD, cy);
+        ctx.lineTo(LEFT_PAD + plotW, cy);
+        ctx.stroke();
+
+        // Price tag if inside main pane
+        if (hoverY >= mainPane.top + mainTopPad && hoverY <= mainPane.bottom - mainBottomPad) {
+          const hoveredPrice =
+            maxPrice - ((hoverY - mainPane.top - mainTopPad) / mainInnerH) * (maxPrice - minPrice);
+          ctx.setLineDash([]);
+          ctx.fillStyle = palette.tagBg;
+          ctx.fillRect(LEFT_PAD + plotW + 2, cy - 9, RIGHT_AXIS_W - 4, 18);
+          ctx.fillStyle = palette.tagText;
+          ctx.font = '11px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(formatPrice(hoveredPrice), LEFT_PAD + plotW + 7, cy);
+        }
+      }
+
+      // Bottom date tag
+      const hDate = blindMode
+        ? hoverIdx < trainingStartIndex
+          ? `历史-${trainingStartIndex - hoverIdx}`
+          : `第${hoverIdx - trainingStartIndex + 1}日`
+        : bars[hoverIdx].date;
+      ctx.setLineDash([]);
+      const tagW = Math.max(66, ctx.measureText(hDate).width + 14);
+      const tagX = Math.max(4, Math.min(LEFT_PAD + plotW - tagW, cx - tagW / 2));
+      ctx.fillStyle = palette.tagBg;
+      ctx.fillRect(tagX, totalH + 3, tagW, BOTTOM_AXIS_H - 6);
+      ctx.fillStyle = palette.tagText;
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(hDate, tagX + tagW / 2, totalH + BOTTOM_AXIS_H / 2);
+
+      ctx.restore();
+    }
+  }, [
+    bars,
+    indicators,
+    settings,
+    tradesByBar,
+    avgCost,
+    palette,
+    size,
+    view,
+    layout,
+    hoverIdx,
+    hoverY,
+    blindMode,
+    trainingStartIndex,
+    reviewEndIndex,
+    focusBarIndex,
+    isDark,
+  ]);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    if (dragState.current.active && view.count > 0) {
+      const dx = x - dragState.current.startX;
+      const stepX = layout.plotW / Math.max(view.count, 1);
+      const barShift = Math.round(dx / stepX);
+      const nextOffset = Math.max(
+        0,
+        Math.min(view.maxOffset, dragState.current.startOffset + barShift)
+      );
+      setRightOffset(nextOffset);
+      return;
+    }
+
+    if (x < LEFT_PAD || x > LEFT_PAD + layout.plotW || y < 0 || y > layout.totalH) {
+      setHoverIdx(null);
+      setHoverY(null);
+      return;
+    }
+
+    const stepX = layout.plotW / Math.max(view.count, 1);
+    const localIdx = Math.floor((x - LEFT_PAD) / stepX);
+    const globalIdx = Math.max(view.startIdx, Math.min(view.endIdx, view.startIdx + localIdx));
+    setHoverIdx(globalIdx);
+    setHoverY(y);
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    dragState.current = {
+      active: true,
+      startX: e.clientX - rect.left,
+      startOffset: rightOffset,
+    };
+  };
+
+  const handleMouseUp = () => {
+    dragState.current.active = false;
+  };
+
+  const handleMouseLeave = () => {
+    dragState.current.active = false;
+    setHoverIdx(null);
+    setHoverY(null);
+  };
+
+  // Native non-passive wheel zoom (cursor-anchored) & touch pinch-to-zoom
+  const zoomRef = useRef({
+    visibleCount,
+    barsLength: bars.length,
+    rightOffset,
+    startIdx: view.startIdx,
+    endIdx: view.endIdx,
+    count: view.count,
+    plotW: layout.plotW,
+    onVisibleCountChange,
+  });
+  zoomRef.current = {
+    visibleCount,
+    barsLength: bars.length,
+    rightOffset,
+    startIdx: view.startIdx,
+    endIdx: view.endIdx,
+    count: view.count,
+    plotW: layout.plotW,
+    onVisibleCountChange,
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const applyZoom = (nextRaw: number, anchorX?: number) => {
+      const z = zoomRef.current;
+      const maxAllowed = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, z.barsLength || MAX_VISIBLE));
+      const next = Math.max(MIN_VISIBLE, Math.min(maxAllowed, Math.round(nextRaw)));
+      if (next === z.visibleCount && z.count <= maxAllowed) return;
+
+      // Anchor bar under mouse cursor so candles expand/contract smoothly around it
+      if (anchorX !== undefined && z.count > 0 && z.plotW > 0) {
+        const rel = Math.max(0, Math.min(1, (anchorX - LEFT_PAD) / z.plotW));
+        const anchorBar = z.startIdx + rel * z.count;
+        const desiredEnd = Math.min(z.barsLength - 1, Math.round(anchorBar + (1 - rel) * next));
+        const maxOffset = Math.max(0, z.barsLength - Math.min(next, z.barsLength));
+        const nextOffset = Math.max(0, Math.min(maxOffset, z.barsLength - 1 - desiredEnd));
+        setRightOffset(nextOffset);
+      } else {
+        const maxOffset = Math.max(0, z.barsLength - Math.min(next, z.barsLength));
+        if (z.rightOffset > maxOffset) setRightOffset(maxOffset);
+      }
+      z.onVisibleCountChange(next);
+    };
+
+    const onWheelNative = (e: WheelEvent) => {
+      e.preventDefault();
+      const z = zoomRef.current;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const base = Math.min(z.visibleCount, Math.max(MIN_VISIBLE, z.barsLength));
+      const stepFactor = e.deltaY > 0 ? 1.15 : 0.87;
+      const candidate =
+        e.deltaY > 0
+          ? Math.max(base + 2, Math.round(base * stepFactor))
+          : Math.min(base - 2, Math.round(base * stepFactor));
+      applyZoom(candidate, x);
+    };
+
+    const touchDist = (t: TouchList) => {
+      const dx = t[0].clientX - t[1].clientX;
+      const dy = t[0].clientY - t[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        pinchState.current = {
+          active: true,
+          startDist: Math.max(10, touchDist(e.touches)),
+          startCount: Math.min(zoomRef.current.visibleCount, zoomRef.current.barsLength),
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchState.current.active) {
+        e.preventDefault();
+        const dist = Math.max(10, touchDist(e.touches));
+        const scale = pinchState.current.startDist / dist;
+        const rect = canvas.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+        applyZoom(pinchState.current.startCount * scale, midX);
+      }
+    };
+
+    const onTouchEnd = () => {
+      pinchState.current.active = false;
+    };
+
+    canvas.addEventListener('wheel', onWheelNative, { passive: false });
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd);
+    return () => {
+      canvas.removeEventListener('wheel', onWheelNative);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+    };
+  }, []);
+
+  // Hover OHLC quick tooltip bar
+  const inspectIdx =
+    hoverIdx !== null && hoverIdx >= 0 && hoverIdx < bars.length ? hoverIdx : bars.length - 1;
+  const inspectBar = bars[inspectIdx];
+  const prevBar = inspectIdx > 0 ? bars[inspectIdx - 1] : null;
+  const changePct =
+    inspectBar && prevBar ? ((inspectBar.close - prevBar.close) / prevBar.close) * 100 : 0;
+  const isInspectLimitUp =
+    inspectBar && prevBar ? isLimitUp(inspectBar.close, prevBar.close, priceLimitPct) : false;
+  const isInspectLimitDown =
+    inspectBar && prevBar ? isLimitDown(inspectBar.close, prevBar.close, priceLimitPct) : false;
+
+  return (
+    <div ref={containerRef} className="relative h-full w-full select-none overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        onMouseMove={handleMouseMove}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseLeave}
+        className="block h-full w-full cursor-crosshair touch-none"
+        style={{ width: size.width, height: size.height }}
+      />
+      {inspectBar && hoverIdx !== null && (
+        <div className="pointer-events-none absolute top-1.5 right-[76px] hidden items-center gap-3 rounded border border-slate-300/70 bg-white/90 px-2.5 py-1 font-mono text-[11px] text-slate-700 backdrop-blur-sm sm:flex dark:border-slate-700/80 dark:bg-[#161b22]/90 dark:text-slate-300">
+          <span>
+            {blindMode
+              ? inspectIdx < trainingStartIndex
+                ? `历史-${trainingStartIndex - inspectIdx}`
+                : `第${inspectIdx - trainingStartIndex + 1}日`
+              : inspectBar.date}
+          </span>
+          <span className="tabular-nums">开 {formatPrice(inspectBar.open)}</span>
+          <span className="tabular-nums">高 {formatPrice(inspectBar.high)}</span>
+          <span className="tabular-nums">低 {formatPrice(inspectBar.low)}</span>
+          <span
+            className={`font-semibold tabular-nums ${
+              changePct > 0
+                ? 'text-red-600 dark:text-red-400'
+                : changePct < 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : ''
+            }`}
+          >
+            收 {formatPrice(inspectBar.close)} ({formatSignedPct(changePct)})
+            {isInspectLimitUp ? ' 涨停' : isInspectLimitDown ? ' 跌停' : ''}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};

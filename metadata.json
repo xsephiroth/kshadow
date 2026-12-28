@@ -1,0 +1,6 @@
+{
+  "name": "烛影复盘 - A股日K线训练器",
+  "description": "面向A股交易者的日K线复盘训练工具，支持随机模拟行情、自定义数据源导入、均线配置及MACD/KDJ技术指标。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
