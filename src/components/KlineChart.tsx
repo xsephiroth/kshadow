@@ -42,6 +42,8 @@ const LEFT_PAD = 10;
 const BOTTOM_AXIS_H = 24;
 const MIN_VISIBLE = 12;
 const MAX_VISIBLE = 300;
+const TAP_THRESHOLD = 6;
+const CROSSHAIR_HIDE_MS = 2000;
 
 export const KlineChart: React.FC<KlineChartProps> = ({
   bars,
@@ -65,17 +67,43 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   const [rightOffset, setRightOffset] = useState(0); // How many bars from the latest end
   const [hoverIdx, setHoverIdx] = useState<number | null>(null); // Global bar index
   const [hoverY, setHoverY] = useState<number | null>(null);
-  const dragState = useRef<{ active: boolean; startX: number; startOffset: number }>({
+  const [crosshairMode, setCrosshairMode] = useState(false);
+  const [isDraggingPan, setIsDraggingPan] = useState(false);
+  const dragState = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startOffset: number;
+    moved: boolean;
+  }>({
     active: false,
     startX: 0,
+    startY: 0,
     startOffset: 0,
+    moved: false,
   });
   const pinchState = useRef<{ active: boolean; startDist: number; startCount: number }>({
     active: false,
     startDist: 0,
     startCount: visibleCount,
   });
-  const touchActiveRef = useRef(false);
+  const touchState = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startClientX: number;
+    startClientY: number;
+    startOffset: number;
+    moved: boolean;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startClientX: 0,
+    startClientY: 0,
+    startOffset: 0,
+    moved: false,
+  });
   const hideTimerRef = useRef<number | null>(null);
   const prevLenRef = useRef(bars.length);
 
@@ -956,16 +984,76 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     isDark,
   ]);
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const clearHideTimer = () => {
     if (hideTimerRef.current !== null) {
       window.clearTimeout(hideTimerRef.current);
       hideTimerRef.current = null;
     }
+  };
+
+  // Exit crosshair mode via Escape key
+  useEffect(() => {
+    if (!crosshairMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      clearHideTimer();
+      setCrosshairMode(false);
+      setHoverIdx(null);
+      setHoverY(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [crosshairMode]);
+
+  const setCrosshairAtLocal = (x: number, y: number): boolean => {
+    if (x < LEFT_PAD || x > LEFT_PAD + layout.plotW || y < 0 || y > layout.totalH || view.count === 0) {
+      setHoverIdx(null);
+      setHoverY(null);
+      return false;
+    }
+    const stepX = layout.plotW / Math.max(1, view.clampedVis);
+    const localIdx = Math.floor((x - LEFT_PAD) / stepX);
+    if (localIdx < 0 || localIdx >= view.count) {
+      setHoverIdx(null);
+      setHoverY(null);
+      return false;
+    }
+    const globalIdx = Math.max(view.startIdx, Math.min(view.endIdx, view.startIdx + localIdx));
+    setHoverIdx(globalIdx);
+    setHoverY(y);
+    return true;
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    clearHideTimer();
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    if (dragState.current.active && view.count > 0) {
+    if (dragState.current.active) {
+      const dx = x - dragState.current.startX;
+      const dy = y - dragState.current.startY;
+      if (!dragState.current.moved && Math.hypot(dx, dy) > TAP_THRESHOLD) {
+        dragState.current.moved = true;
+      }
+    }
+
+    if (crosshairMode) {
+      setCrosshairAtLocal(x, y);
+      return;
+    }
+
+    if (dragState.current.active && dragState.current.moved && view.count > 0) {
       const dx = x - dragState.current.startX;
       const stepX = layout.plotW / Math.max(1, view.clampedVis);
       const barShift = Math.round(dx / stepX);
@@ -974,57 +1062,64 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         Math.min(view.maxOffset, dragState.current.startOffset + barShift)
       );
       setRightOffset(nextOffset);
-      return;
     }
-
-    if (x < LEFT_PAD || x > LEFT_PAD + layout.plotW || y < 0 || y > layout.totalH) {
-      setHoverIdx(null);
-      setHoverY(null);
-      return;
-    }
-
-    const stepX = layout.plotW / Math.max(1, view.clampedVis);
-    const localIdx = Math.floor((x - LEFT_PAD) / stepX);
-    if (localIdx < 0 || localIdx >= view.count) {
-      setHoverIdx(null);
-      setHoverY(null);
-      return;
-    }
-    const globalIdx = Math.max(view.startIdx, Math.min(view.endIdx, view.startIdx + localIdx));
-    setHoverIdx(globalIdx);
-    setHoverY(y);
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    clearHideTimer();
     const rect = e.currentTarget.getBoundingClientRect();
     dragState.current = {
       active: true,
       startX: e.clientX - rect.left,
+      startY: e.clientY - rect.top,
       startOffset: rightOffset,
+      moved: false,
     };
+    if (!crosshairMode) {
+      setIsDraggingPan(true);
+    }
   };
 
-  const handleMouseUp = () => {
+  const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragState.current.active && !dragState.current.moved) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (crosshairMode) {
+        setCrosshairMode(false);
+        setHoverIdx(null);
+        setHoverY(null);
+      } else if (setCrosshairAtLocal(x, y)) {
+        setCrosshairMode(true);
+      }
+    }
     dragState.current.active = false;
+    setIsDraggingPan(false);
   };
 
   const handleMouseLeave = () => {
+    clearHideTimer();
     dragState.current.active = false;
+    setIsDraggingPan(false);
+    setCrosshairMode(false);
     setHoverIdx(null);
     setHoverY(null);
   };
 
-  // Native non-passive wheel zoom (cursor-anchored), pinch-to-zoom, and touch crosshair scrub
+  // Native non-passive wheel zoom (cursor-anchored), pinch-to-zoom, pan & tap-to-toggle crosshair
   const zoomRef = useRef({
     visibleCount,
     clampedVis: view.clampedVis,
     barsLength: bars.length,
     rightOffset,
+    maxOffset: view.maxOffset,
     startIdx: view.startIdx,
     endIdx: view.endIdx,
     count: view.count,
     plotW: layout.plotW,
     totalH: layout.totalH,
+    crosshairMode,
     onVisibleCountChange,
   });
   zoomRef.current = {
@@ -1032,11 +1127,13 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     clampedVis: view.clampedVis,
     barsLength: bars.length,
     rightOffset,
+    maxOffset: view.maxOffset,
     startIdx: view.startIdx,
     endIdx: view.endIdx,
     count: view.count,
     plotW: layout.plotW,
     totalH: layout.totalH,
+    crosshairMode,
     onVisibleCountChange,
   };
 
@@ -1090,23 +1187,24 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       return Math.hypot(dx, dy);
     };
 
-    const clearHideTimer = () => {
+    const clearTimer = () => {
       if (hideTimerRef.current !== null) {
         window.clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
       }
     };
 
-    const scheduleHideCrosshair = () => {
-      clearHideTimer();
+    const scheduleExitCrosshair = () => {
+      clearTimer();
       hideTimerRef.current = window.setTimeout(() => {
+        setCrosshairMode(false);
         setHoverIdx(null);
         setHoverY(null);
         hideTimerRef.current = null;
-      }, 2000);
+      }, CROSSHAIR_HIDE_MS);
     };
 
-    const updateCrosshairFromPoint = (clientX: number, clientY: number) => {
+    const updateCrosshairFromPoint = (clientX: number, clientY: number): boolean => {
       const z = zoomRef.current;
       const rect = canvas.getBoundingClientRect();
       const x = clientX - rect.left;
@@ -1115,7 +1213,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       if (x < LEFT_PAD || x > LEFT_PAD + z.plotW || y < 0 || y > z.totalH || z.count === 0) {
         setHoverIdx(null);
         setHoverY(null);
-        return;
+        return false;
       }
 
       const stepX = z.plotW / Math.max(1, z.clampedVis);
@@ -1123,18 +1221,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       if (localIdx < 0 || localIdx >= z.count) {
         setHoverIdx(null);
         setHoverY(null);
-        return;
+        return false;
       }
       const globalIdx = Math.max(z.startIdx, Math.min(z.endIdx, z.startIdx + localIdx));
       setHoverIdx(globalIdx);
       setHoverY(y);
+      return true;
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      clearHideTimer();
+      clearTimer();
       if (e.touches.length === 2) {
         e.preventDefault();
-        touchActiveRef.current = false;
+        touchState.current.active = false;
         pinchState.current = {
           active: true,
           startDist: Math.max(10, touchDist(e.touches)),
@@ -1142,9 +1241,20 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         };
       } else if (e.touches.length === 1) {
         e.preventDefault();
-        touchActiveRef.current = true;
         const t = e.touches[0];
-        updateCrosshairFromPoint(t.clientX, t.clientY);
+        const rect = canvas.getBoundingClientRect();
+        touchState.current = {
+          active: true,
+          startX: t.clientX - rect.left,
+          startY: t.clientY - rect.top,
+          startClientX: t.clientX,
+          startClientY: t.clientY,
+          startOffset: zoomRef.current.rightOffset,
+          moved: false,
+        };
+        if (zoomRef.current.crosshairMode) {
+          updateCrosshairFromPoint(t.clientX, t.clientY);
+        }
       }
     };
 
@@ -1156,10 +1266,26 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         const rect = canvas.getBoundingClientRect();
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
         applyZoom(pinchState.current.startCount * scale, midX);
-      } else if (e.touches.length === 1 && touchActiveRef.current) {
+      } else if (e.touches.length === 1 && touchState.current.active) {
         e.preventDefault();
+        const z = zoomRef.current;
         const t = e.touches[0];
-        updateCrosshairFromPoint(t.clientX, t.clientY);
+        const dx = t.clientX - touchState.current.startClientX;
+        const dy = t.clientY - touchState.current.startClientY;
+        if (!touchState.current.moved && Math.hypot(dx, dy) > TAP_THRESHOLD) {
+          touchState.current.moved = true;
+        }
+        if (z.crosshairMode) {
+          updateCrosshairFromPoint(t.clientX, t.clientY);
+        } else if (touchState.current.moved && z.count > 0) {
+          const stepX = z.plotW / Math.max(1, z.clampedVis);
+          const barShift = Math.round(dx / stepX);
+          const nextOffset = Math.max(
+            0,
+            Math.min(z.maxOffset, touchState.current.startOffset + barShift)
+          );
+          setRightOffset(nextOffset);
+        }
       }
     };
 
@@ -1167,11 +1293,31 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       if (e.touches.length < 2) {
         pinchState.current.active = false;
       }
-      if (e.touches.length === 0) {
-        if (touchActiveRef.current) {
-          scheduleHideCrosshair();
+      if (e.touches.length === 0 && touchState.current.active) {
+        const { moved, startClientX, startClientY } = touchState.current;
+        const inCrosshair = zoomRef.current.crosshairMode;
+        touchState.current.active = false;
+
+        if (e.type === 'touchcancel') {
+          if (inCrosshair) {
+            scheduleExitCrosshair();
+          }
+          return;
         }
-        touchActiveRef.current = false;
+
+        if (!moved) {
+          if (inCrosshair) {
+            clearTimer();
+            setCrosshairMode(false);
+            setHoverIdx(null);
+            setHoverY(null);
+          } else if (updateCrosshairFromPoint(startClientX, startClientY)) {
+            setCrosshairMode(true);
+            scheduleExitCrosshair();
+          }
+        } else if (inCrosshair) {
+          scheduleExitCrosshair();
+        }
       }
     };
 
@@ -1181,7 +1327,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     canvas.addEventListener('touchend', onTouchEnd);
     canvas.addEventListener('touchcancel', onTouchEnd);
     return () => {
-      clearHideTimer();
+      clearTimer();
       canvas.removeEventListener('wheel', onWheelNative);
       canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('touchmove', onTouchMove);
@@ -1210,7 +1356,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseLeave}
-        className="block h-full w-full cursor-crosshair touch-none"
+        className={`block h-full w-full touch-none ${
+          crosshairMode ? 'cursor-crosshair' : isDraggingPan ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
         style={{ width: size.width, height: size.height }}
       />
       {inspectBar && hoverIdx !== null && (
