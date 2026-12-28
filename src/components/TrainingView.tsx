@@ -582,12 +582,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       else if (e.key === '4') setRatio(1);
       else if (e.key === '+' || e.key === '=') {
         setVisibleCount((v) =>
-          Math.max(12, Math.min(v - 4, Math.round(Math.min(v, visibleBars.length) * 0.82)))
+          Math.max(12, Math.min(v - 4, Math.round(v * 0.82)))
         );
       } else if (e.key === '-' || e.key === '_') {
-        const maxBars = Math.max(12, Math.min(300, visibleBars.length));
         setVisibleCount((v) =>
-          Math.min(maxBars, Math.max(v + 4, Math.round(v * 1.22)))
+          Math.min(300, Math.max(v + 4, Math.round(v * 1.22)))
         );
       } else if (!isFinished) {
         if (e.key === 'b' || e.key === 'B') {
@@ -709,14 +708,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
           <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2 dark:border-slate-800">
             {(() => {
-              const maxBars = Math.max(12, Math.min(300, visibleBars.length));
-              const effectiveVis = Math.max(12, Math.min(maxBars, visibleCount));
+              const minSlots = 12;
+              const maxSlots = 300;
+              const effectiveVis = Math.max(minSlots, Math.min(maxSlots, visibleCount));
               return (
                 <>
                   <button
                     onClick={() =>
                       setVisibleCount((v) =>
-                        Math.min(maxBars, Math.max(Math.min(v, maxBars) + 4, Math.round(Math.min(v, maxBars) * 1.22)))
+                        Math.min(maxSlots, Math.max(v + 4, Math.round(v * 1.22)))
                       )
                     }
                     title="缩小K线 (-)"
@@ -727,13 +727,13 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   </button>
                   <input
                     type="range"
-                    min={12}
-                    max={maxBars}
+                    min={minSlots}
+                    max={maxSlots}
                     step={1}
-                    value={12 + maxBars - effectiveVis}
+                    value={minSlots + maxSlots - effectiveVis}
                     onChange={(e) => {
-                      const nextVis = 12 + maxBars - Number(e.target.value);
-                      setVisibleCount(Math.max(12, Math.min(maxBars, nextVis)));
+                      const nextVis = minSlots + maxSlots - Number(e.target.value);
+                      setVisibleCount(Math.max(minSlots, Math.min(maxSlots, nextVis)));
                     }}
                     title="拖动调整 K 线显示大小"
                     aria-label="调整K线大小"
@@ -742,7 +742,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   <button
                     onClick={() =>
                       setVisibleCount((v) =>
-                        Math.max(12, Math.min(Math.min(v, maxBars) - 4, Math.round(Math.min(v, maxBars) * 0.82)))
+                        Math.max(minSlots, Math.min(v - 4, Math.round(v * 0.82)))
                       )
                     }
                     title="放大K线 (+)"
@@ -755,7 +755,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     {effectiveVis}根
                   </span>
                   <button
-                    onClick={() => setVisibleCount(Math.min(80, maxBars))}
+                    onClick={() => setVisibleCount(80)}
                     title="重置缩放"
                     aria-label="重置缩放"
                     className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"

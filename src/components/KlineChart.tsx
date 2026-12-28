@@ -122,10 +122,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   // Compute clamped visible slice indices
   const view = useMemo(() => {
     const total = bars.length;
-    if (total === 0) {
-      return { startIdx: 0, endIdx: -1, count: 0, maxOffset: 0 };
-    }
     const clampedVis = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, visibleCount));
+    if (total === 0) {
+      return { startIdx: 0, endIdx: -1, count: 0, maxOffset: 0, clampedVis };
+    }
     const maxOffset = Math.max(0, total - Math.min(clampedVis, total));
     const clampedOffset = Math.max(0, Math.min(maxOffset, rightOffset));
     const endIdx = total - 1 - clampedOffset;
@@ -281,7 +281,8 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     const { plotW, totalH, panes } = layout;
     const mainPane = layout.panes.main;
-    const stepX = plotW / Math.max(view.count, 1);
+    const slotCount = Math.max(1, view.clampedVis);
+    const stepX = plotW / slotCount;
     const barW = Math.max(1.5, Math.min(38, stepX * 0.72));
     const xAt = (globalIdx: number) =>
       LEFT_PAD + (globalIdx - view.startIdx + 0.5) * stepX;
@@ -290,13 +291,14 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     if (reviewEndIndex !== null && reviewEndIndex < view.endIdx) {
       const xStart =
         reviewEndIndex < view.startIdx ? LEFT_PAD : xAt(reviewEndIndex) + stepX / 2;
+      const xEnd = xAt(view.endIdx) + stepX / 2;
       ctx.fillStyle = palette.reviewOverlay;
-      ctx.fillRect(xStart, 0, LEFT_PAD + plotW - xStart, totalH);
+      ctx.fillRect(xStart, 0, Math.max(0, xEnd - xStart), totalH);
     }
 
     // 2. Vertical date gridlines & bottom X-axis labels
     const maxLabels = Math.max(4, Math.floor(plotW / 110));
-    const labelStep = Math.max(1, Math.ceil(view.count / maxLabels));
+    const labelStep = Math.max(1, Math.ceil(slotCount / maxLabels));
     ctx.font = '11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -959,7 +961,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     if (dragState.current.active && view.count > 0) {
       const dx = x - dragState.current.startX;
-      const stepX = layout.plotW / Math.max(view.count, 1);
+      const stepX = layout.plotW / Math.max(1, view.clampedVis);
       const barShift = Math.round(dx / stepX);
       const nextOffset = Math.max(
         0,
@@ -975,8 +977,13 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       return;
     }
 
-    const stepX = layout.plotW / Math.max(view.count, 1);
+    const stepX = layout.plotW / Math.max(1, view.clampedVis);
     const localIdx = Math.floor((x - LEFT_PAD) / stepX);
+    if (localIdx < 0 || localIdx >= view.count) {
+      setHoverIdx(null);
+      setHoverY(null);
+      return;
+    }
     const globalIdx = Math.max(view.startIdx, Math.min(view.endIdx, view.startIdx + localIdx));
     setHoverIdx(globalIdx);
     setHoverY(y);
@@ -1004,6 +1011,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   // Native non-passive wheel zoom (cursor-anchored) & touch pinch-to-zoom
   const zoomRef = useRef({
     visibleCount,
+    clampedVis: view.clampedVis,
     barsLength: bars.length,
     rightOffset,
     startIdx: view.startIdx,
@@ -1014,6 +1022,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   });
   zoomRef.current = {
     visibleCount,
+    clampedVis: view.clampedVis,
     barsLength: bars.length,
     rightOffset,
     startIdx: view.startIdx,
@@ -1029,21 +1038,26 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     const applyZoom = (nextRaw: number, anchorX?: number) => {
       const z = zoomRef.current;
-      const maxAllowed = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, z.barsLength || MAX_VISIBLE));
-      const next = Math.max(MIN_VISIBLE, Math.min(maxAllowed, Math.round(nextRaw)));
-      if (next === z.visibleCount && z.count <= maxAllowed) return;
+      const next = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, Math.round(nextRaw)));
+      if (next === z.clampedVis) return;
 
-      // Anchor bar under mouse cursor so candles expand/contract smoothly around it
-      if (anchorX !== undefined && z.count > 0 && z.plotW > 0) {
+      const maxOffset = Math.max(0, z.barsLength - Math.min(next, z.barsLength));
+      if (maxOffset === 0) {
+        setRightOffset(0);
+      } else if (anchorX !== undefined && z.count > 0 && z.plotW > 0) {
         const rel = Math.max(0, Math.min(1, (anchorX - LEFT_PAD) / z.plotW));
-        const anchorBar = z.startIdx + rel * z.count;
-        const desiredEnd = Math.min(z.barsLength - 1, Math.round(anchorBar + (1 - rel) * next));
-        const maxOffset = Math.max(0, z.barsLength - Math.min(next, z.barsLength));
-        const nextOffset = Math.max(0, Math.min(maxOffset, z.barsLength - 1 - desiredEnd));
-        setRightOffset(nextOffset);
-      } else {
-        const maxOffset = Math.max(0, z.barsLength - Math.min(next, z.barsLength));
-        if (z.rightOffset > maxOffset) setRightOffset(maxOffset);
+        const anchorSlot = rel * z.clampedVis;
+        if (anchorSlot > z.count) {
+          setRightOffset(0);
+        } else {
+          // Anchor bar under mouse cursor so candles expand/contract smoothly around it
+          const anchorBar = z.startIdx + anchorSlot;
+          const desiredEnd = Math.min(z.barsLength - 1, Math.round(anchorBar + (1 - rel) * next));
+          const nextOffset = Math.max(0, Math.min(maxOffset, z.barsLength - 1 - desiredEnd));
+          setRightOffset(nextOffset);
+        }
+      } else if (z.rightOffset > maxOffset) {
+        setRightOffset(maxOffset);
       }
       z.onVisibleCountChange(next);
     };
@@ -1053,7 +1067,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const z = zoomRef.current;
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
-      const base = Math.min(z.visibleCount, Math.max(MIN_VISIBLE, z.barsLength));
+      const base = z.clampedVis;
       const stepFactor = e.deltaY > 0 ? 1.15 : 0.87;
       const candidate =
         e.deltaY > 0
@@ -1074,7 +1088,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         pinchState.current = {
           active: true,
           startDist: Math.max(10, touchDist(e.touches)),
-          startCount: Math.min(zoomRef.current.visibleCount, zoomRef.current.barsLength),
+          startCount: zoomRef.current.clampedVis,
         };
       }
     };
