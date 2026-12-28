@@ -75,6 +75,8 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     startDist: 0,
     startCount: visibleCount,
   });
+  const touchActiveRef = useRef(false);
+  const hideTimerRef = useRef<number | null>(null);
   const prevLenRef = useRef(bars.length);
 
   // When a new day arrives during training, snap back to latest bar if user wasn't far back
@@ -955,6 +957,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   ]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -1008,7 +1014,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     setHoverY(null);
   };
 
-  // Native non-passive wheel zoom (cursor-anchored) & touch pinch-to-zoom
+  // Native non-passive wheel zoom (cursor-anchored), pinch-to-zoom, and touch crosshair scrub
   const zoomRef = useRef({
     visibleCount,
     clampedVis: view.clampedVis,
@@ -1018,6 +1024,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     endIdx: view.endIdx,
     count: view.count,
     plotW: layout.plotW,
+    totalH: layout.totalH,
     onVisibleCountChange,
   });
   zoomRef.current = {
@@ -1029,6 +1036,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     endIdx: view.endIdx,
     count: view.count,
     plotW: layout.plotW,
+    totalH: layout.totalH,
     onVisibleCountChange,
   };
 
@@ -1082,14 +1090,61 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       return Math.hypot(dx, dy);
     };
 
+    const clearHideTimer = () => {
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+    };
+
+    const scheduleHideCrosshair = () => {
+      clearHideTimer();
+      hideTimerRef.current = window.setTimeout(() => {
+        setHoverIdx(null);
+        setHoverY(null);
+        hideTimerRef.current = null;
+      }, 2000);
+    };
+
+    const updateCrosshairFromPoint = (clientX: number, clientY: number) => {
+      const z = zoomRef.current;
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+
+      if (x < LEFT_PAD || x > LEFT_PAD + z.plotW || y < 0 || y > z.totalH || z.count === 0) {
+        setHoverIdx(null);
+        setHoverY(null);
+        return;
+      }
+
+      const stepX = z.plotW / Math.max(1, z.clampedVis);
+      const localIdx = Math.floor((x - LEFT_PAD) / stepX);
+      if (localIdx < 0 || localIdx >= z.count) {
+        setHoverIdx(null);
+        setHoverY(null);
+        return;
+      }
+      const globalIdx = Math.max(z.startIdx, Math.min(z.endIdx, z.startIdx + localIdx));
+      setHoverIdx(globalIdx);
+      setHoverY(y);
+    };
+
     const onTouchStart = (e: TouchEvent) => {
+      clearHideTimer();
       if (e.touches.length === 2) {
         e.preventDefault();
+        touchActiveRef.current = false;
         pinchState.current = {
           active: true,
           startDist: Math.max(10, touchDist(e.touches)),
           startCount: zoomRef.current.clampedVis,
         };
+      } else if (e.touches.length === 1) {
+        e.preventDefault();
+        touchActiveRef.current = true;
+        const t = e.touches[0];
+        updateCrosshairFromPoint(t.clientX, t.clientY);
       }
     };
 
@@ -1101,22 +1156,37 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         const rect = canvas.getBoundingClientRect();
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
         applyZoom(pinchState.current.startCount * scale, midX);
+      } else if (e.touches.length === 1 && touchActiveRef.current) {
+        e.preventDefault();
+        const t = e.touches[0];
+        updateCrosshairFromPoint(t.clientX, t.clientY);
       }
     };
 
-    const onTouchEnd = () => {
-      pinchState.current.active = false;
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchState.current.active = false;
+      }
+      if (e.touches.length === 0) {
+        if (touchActiveRef.current) {
+          scheduleHideCrosshair();
+        }
+        touchActiveRef.current = false;
+      }
     };
 
     canvas.addEventListener('wheel', onWheelNative, { passive: false });
     canvas.addEventListener('touchstart', onTouchStart, { passive: false });
     canvas.addEventListener('touchmove', onTouchMove, { passive: false });
     canvas.addEventListener('touchend', onTouchEnd);
+    canvas.addEventListener('touchcancel', onTouchEnd);
     return () => {
+      clearHideTimer();
       canvas.removeEventListener('wheel', onWheelNative);
       canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('touchmove', onTouchMove);
       canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
     };
   }, []);
 
