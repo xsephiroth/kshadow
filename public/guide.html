@@ -306,6 +306,54 @@
       .note-box div + div {
         margin-top: 6px;
       }
+      .export-card {
+        margin-top: 16px;
+        padding: 18px 20px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+      }
+      .export-card h3 {
+        margin: 0 0 8px;
+        font-size: 15.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .export-card p {
+        margin: 0 0 12px;
+        font-size: 14px;
+        color: #c9d1d9;
+      }
+      .guide-figure {
+        margin: 14px 0 0;
+      }
+      .guide-figure img {
+        display: block;
+        max-width: 100%;
+        width: auto;
+        height: auto;
+        border-radius: 6px;
+        border: 1px solid #30363d;
+        background: #0d1117;
+      }
+      .guide-figure figcaption {
+        margin-top: 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .guide-figures {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        margin-top: 14px;
+        align-items: start;
+      }
+      .guide-figures .guide-figure {
+        margin-top: 0;
+      }
+      .guide-figures .guide-figure img {
+        width: 100%;
+      }
       .rules-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -373,7 +421,8 @@
         text-decoration: underline;
       }
       @media (max-width: 640px) {
-        .rules-grid {
+        .rules-grid,
+        .guide-figures {
           grid-template-columns: 1fr;
         }
         main {
@@ -426,6 +475,63 @@
             <strong>查看结算与战绩：</strong>本局结束后可查看收益曲线、最大回撤、胜率及每笔买卖点标记，记录会自动存入「战绩」。
           </li>
         </ol>
+      </section>
+
+      <section id="export">
+        <h2>数据导出</h2>
+        <p>在导入复盘前，请先从行情软件导出目标股票的日 K 线历史数据为 TXT 或 CSV 文件。</p>
+
+        <div class="export-card">
+          <h3>同花顺远航版</h3>
+          <ol>
+            <li>打开目标股票的<strong>日 K 线图</strong>（如有需要可先切换好复权方式，如前复权）。</li>
+            <li>
+              在 K 线图右上角工具栏点击 <strong>「工具 ▾」</strong>。
+            </li>
+            <li>
+              在展开的菜单中选择 <strong>「数据导出」</strong>，将数据导出保存为 <strong>TXT 或 CSV</strong> 文件即可。
+            </li>
+          </ol>
+          <figure class="guide-figure">
+            <img
+              src="/assets/aistudio/image_5cb8f6d8.png"
+              alt="同花顺远航版导出日K线数据步骤：点击右上角工具下拉菜单中的「数据导出」"
+            />
+            <figcaption>同花顺远航版操作示意：工具 ▾ → 数据导出</figcaption>
+          </figure>
+        </div>
+
+        <div class="export-card">
+          <h3>同花顺 PC 版</h3>
+          <ol>
+            <li>打开目标股票的<strong>日 K 线页</strong>，按 <code>F1</code> 进入<strong>「历史成交」</strong>。</li>
+            <li>
+              在历史成交表格区域<strong>右键</strong>，依次选择 <strong>「数据导出」→「导出所有数据」</strong>。
+            </li>
+            <li>
+              在弹出的「数据导出」窗口中，选择保存路径，并将<strong>「请选择导出的类型」</strong>设为 <strong><code>Txt文件</code></strong>。
+            </li>
+            <li>
+              导出范围选择<strong>「所有数据」</strong>，数据单位保持默认的<strong>「自动转换」</strong>，导出完成后直接将 <code>.txt</code> 文件导入本工具即可。
+            </li>
+          </ol>
+          <div class="guide-figures">
+            <figure class="guide-figure">
+              <img
+                src="/assets/aistudio/image_5d333909.png"
+                alt="同花顺PC版右键菜单：数据导出 → 导出所有数据"
+              />
+              <figcaption>步骤 1：右键 → 数据导出 → 导出所有数据</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img
+                src="/assets/aistudio/image_b348085f.png"
+                alt="同花顺PC版数据导出窗口：选择Txt文件、所有数据与自动转换"
+              />
+              <figcaption>步骤 2：导出类型选择「Txt文件」，范围选「所有数据」</figcaption>
+            </figure>
+          </div>
+        </div>
       </section>
 
       <section id="import">
