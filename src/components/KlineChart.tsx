@@ -353,20 +353,6 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       }
     }
 
-    // Training start boundary line
-    if (trainingStartIndex >= view.startIdx && trainingStartIndex <= view.endIdx) {
-      const bx = xAt(trainingStartIndex) - stepX / 2;
-      ctx.save();
-      ctx.strokeStyle = palette.boundaryLine;
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(bx, 0);
-      ctx.lineTo(bx, totalH);
-      ctx.stroke();
-      ctx.restore();
-    }
-
     // Review end boundary line
     if (
       reviewEndIndex !== null &&
@@ -545,6 +531,64 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           ctx.fillText(isBuy ? 'B' : 'S', x, isBuy ? markerY + 11 : markerY - 11);
         }
       }
+    }
+
+    // Training start marker placed directly under the first training K-line (no obstructing vertical line)
+    if (trainingStartIndex >= view.startIdx && trainingStartIndex <= view.endIdx) {
+      const startBar = bars[trainingStartIndex];
+      const sx = xAt(trainingStartIndex);
+      const startLowY = yPrice(startBar.low);
+      const buyCount = (tradesByBar.get(trainingStartIndex) ?? []).filter(
+        (t) => t.side === 'buy'
+      ).length;
+      const baseTipY =
+        buyCount > 0 ? startLowY + 13 + (buyCount - 1) * 15 + 19 : startLowY + 5;
+
+      ctx.save();
+      const labelText = '起点';
+      ctx.font = 'bold 10px "JetBrains Mono", "PingFang SC", "Microsoft YaHei", sans-serif';
+      const pillW = Math.max(30, ctx.measureText(labelText).width + 10);
+      const pillH = 15;
+      const pillX = Math.max(LEFT_PAD, Math.min(LEFT_PAD + plotW - pillW, sx - pillW / 2));
+      const pillY = Math.min(
+        mainPane.bottom - pillH - 2,
+        Math.max(mainPane.top + mainTopPad + 8, baseTipY + 4)
+      );
+      const pointerX = Math.max(pillX + 4, Math.min(pillX + pillW - 4, Math.round(sx) + 0.5));
+      const radius = 3;
+
+      // Solid soft-tinted pill so moving averages behind it do not bleed through
+      ctx.fillStyle = isDark ? '#142238' : '#eff6ff';
+      ctx.strokeStyle = palette.boundaryLine;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pillX + radius, pillY);
+      ctx.lineTo(pillX + pillW - radius, pillY);
+      ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + radius);
+      ctx.lineTo(pillX + pillW, pillY + pillH - radius);
+      ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - radius, pillY + pillH);
+      ctx.lineTo(pillX + radius, pillY + pillH);
+      ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - radius);
+      ctx.lineTo(pillX, pillY + radius);
+      ctx.quadraticCurveTo(pillX, pillY, pillX + radius, pillY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Tiny upward pointer triangle aimed at the starting K-line
+      ctx.fillStyle = palette.priceLine;
+      ctx.beginPath();
+      ctx.moveTo(pointerX, pillY - 4);
+      ctx.lineTo(pointerX - 3.5, pillY);
+      ctx.lineTo(pointerX + 3.5, pillY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = palette.priceLine;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelText, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+      ctx.restore();
     }
 
     // Avg cost horizontal dashed line (only when holding)
