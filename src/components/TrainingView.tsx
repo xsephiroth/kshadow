@@ -628,11 +628,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const effectiveBlind = trainingConfig.blindMode && !isFinished;
 
   return (
-    <div className="flex h-[calc(100vh-52px)] min-h-[600px] flex-col overflow-hidden">
+    <div className="flex h-[calc(100dvh-89px)] min-h-[480px] w-full flex-col overflow-hidden md:h-[calc(100dvh-52px)] md:min-h-[600px]">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-[#0d1117]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Left: Symbol & Progress */}
-        <div className="flex items-center gap-3 text-sm min-w-0">
+        <div className="flex min-w-0 items-center gap-2 text-xs sm:gap-3 sm:text-sm">
           <span className="font-semibold whitespace-nowrap">
             {effectiveBlind
               ? dataset.source === 'simulated'
@@ -664,7 +664,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         </div>
 
         {/* Right: Indicator & Chart Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => onOpenSettings('indicators')}
             className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -831,7 +831,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               onCloseOverlay={() => setShowReviewPanel(false)}
             />
           ) : (
-            <div className="border-t border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#161b22]">
+            <div className="border-t border-slate-200 bg-white px-3 py-2.5 sm:px-4 sm:py-3 dark:border-slate-800 dark:bg-[#161b22]">
               {/* Last action feedback line */}
               <div
                 className={`mb-2.5 flex items-center justify-between gap-3 text-xs ${
@@ -857,15 +857,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               </div>
 
               {/* Action Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
                 {/* Position ratio selector */}
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1 dark:bg-[#0d1117]">
+                <div className="flex w-full items-center gap-3 sm:w-auto">
+                  <div className="grid w-full grid-cols-4 gap-1 rounded-md bg-slate-100 p-1 sm:flex sm:w-auto sm:items-center dark:bg-[#0d1117]">
                     {RATIOS.map((r) => (
                       <button
                         key={r.value}
                         onClick={() => setRatio(r.value)}
-                        className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`rounded px-2 py-1.5 text-center text-xs font-medium transition-colors whitespace-nowrap sm:px-3 ${
                           ratio === r.value
                             ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                             : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -895,32 +895,33 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
                 {/* Primary decision buttons */}
                 {isFinished ? (
-                  <div className="flex items-center gap-2.5">
+                  <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-2.5">
                     <button
                       onClick={() => setShowReviewPanel(true)}
-                      className="rounded-md border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="rounded-md border border-slate-300 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap sm:px-5 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       打开结算面板
                     </button>
                     <button
                       onClick={onNewRound}
-                      className="rounded-md bg-red-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-red-700 whitespace-nowrap"
+                      className="rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 whitespace-nowrap sm:px-6"
                     >
                       再来一局
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2.5">
+                  <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-2.5">
                     <button
                       onClick={handleBuy}
                       disabled={estimatedBuyShares <= 0 || isBuyLimitLocked}
-                      className="inline-flex h-[42px] min-w-[126px] items-center justify-center rounded-md bg-red-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:bg-red-600/35 disabled:text-white/60 whitespace-nowrap"
+                      className="inline-flex h-[40px] items-center justify-center rounded-md bg-red-600 px-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:bg-red-600/35 disabled:text-white/60 whitespace-nowrap sm:h-[42px] sm:min-w-[126px] sm:px-5"
                     >
-                      买入 (B)
+                      <span>买入</span>
+                      <span className="hidden sm:inline">&nbsp;(B)</span>
                     </button>
                     <button
                       onClick={handleSkip}
-                      className="inline-flex h-[42px] min-w-[138px] items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap dark:border-slate-600 dark:bg-[#0d1117] dark:text-slate-100 dark:hover:bg-slate-800"
+                      className="inline-flex h-[40px] items-center justify-center gap-0.5 rounded-md border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap sm:h-[42px] sm:min-w-[138px] sm:gap-1 sm:px-5 dark:border-slate-600 dark:bg-[#0d1117] dark:text-slate-100 dark:hover:bg-slate-800"
                     >
                       <span>下一日</span>
                       <ChevronRight className="h-4 w-4" />
@@ -928,9 +929,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     <button
                       onClick={handleSell}
                       disabled={shares <= 0 || isSellLimitLocked}
-                      className="inline-flex h-[42px] min-w-[126px] items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:bg-emerald-600/30 disabled:text-white/55 whitespace-nowrap"
+                      className="inline-flex h-[40px] items-center justify-center rounded-md bg-emerald-600 px-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:bg-emerald-600/30 disabled:text-white/55 whitespace-nowrap sm:h-[42px] sm:min-w-[126px] sm:px-5"
                     >
-                      卖出 (S)
+                      <span>卖出</span>
+                      <span className="hidden sm:inline">&nbsp;(S)</span>
                     </button>
                   </div>
                 )}

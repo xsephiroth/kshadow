@@ -188,15 +188,15 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#f6f8fa] text-slate-900 dark:bg-[#0d1117] dark:text-[#e6edf3]">
-      {/* Clean 3-Zone Top Bar */}
-      <header className="flex h-[52px] items-center justify-between gap-8 border-b border-slate-200 bg-white px-5 dark:border-slate-800 dark:bg-[#0d1117]">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#f6f8fa] text-slate-900 dark:bg-[#0d1117] dark:text-[#e6edf3]">
+      {/* Clean Responsive Top Bar: 2 compact rows on mobile, single 3-zone 52px row on desktop */}
+      <header className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-white md:h-[52px] md:flex-nowrap md:gap-8 md:px-5 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Zone 1: Brand icon + wordmark */}
         <button
           onClick={() => setActiveTab('train')}
-          className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight whitespace-nowrap shrink-0"
+          className="order-1 inline-flex min-w-0 items-center gap-2 py-2.5 pl-3 pr-2 text-sm font-bold tracking-tight whitespace-nowrap sm:text-base md:shrink-0 md:p-0"
         >
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0d1117] ring-1 ring-slate-300/60 dark:ring-slate-700/80">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0d1117] ring-1 ring-slate-300/60 sm:h-7 sm:w-7 dark:ring-slate-700/80">
             <img
               src={iconMinimal}
               alt="烛影K线训练复盘"
@@ -204,18 +204,18 @@ export default function App() {
               className="h-full w-full object-cover scale-[1.32]"
             />
           </span>
-          烛影K线训练复盘
+          <span className="truncate">烛影K线训练复盘</span>
         </button>
 
         {/* Zone 2: Navigation links */}
-        <nav className="flex h-full items-center gap-7 text-sm">
+        <nav className="order-3 flex h-10 w-full items-center justify-around border-t border-slate-100 text-sm md:order-2 md:h-full md:w-auto md:justify-start md:gap-7 md:border-t-0 dark:border-slate-800/80">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex h-full items-center font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`relative flex h-full items-center px-2 font-medium transition-colors whitespace-nowrap shrink-0 md:px-0 ${
                   active
                     ? 'text-slate-900 dark:text-white'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -230,14 +230,14 @@ export default function App() {
           })}
           <a
             href="/guide.html"
-            className="relative flex h-full items-center font-medium text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-400 dark:hover:text-slate-100"
+            className="relative flex h-full items-center px-2 font-medium text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 md:px-0 dark:text-slate-400 dark:hover:text-slate-100"
           >
             说明
           </a>
         </nav>
 
         {/* Zone 3: Theme toggle + 1 Primary Action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="order-2 flex shrink-0 items-center gap-2 py-2 pr-3 md:order-3 md:gap-3 md:p-0">
           <button
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             aria-label={theme === 'dark' ? '切换浅色主题' : '切换深色主题'}
@@ -247,7 +247,7 @@ export default function App() {
           </button>
           <button
             onClick={handleNewRound}
-            className="rounded bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 whitespace-nowrap shrink-0"
+            className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 whitespace-nowrap shrink-0 sm:px-3.5"
           >
             开始新局
           </button>
