@@ -196,7 +196,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">数据源管理</h1>
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-            导入自定义 A 股日 K 线 CSV / TSV / JSON 文件，或使用随机模拟行情进行复盘训练
+            导入自定义 A 股日 K 线 TXT / CSV 文件，或使用随机模拟行情进行复盘训练
           </p>
         </div>
         <div className="flex items-center gap-2.5">
@@ -238,9 +238,9 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
             }`}
           >
             <Upload className="mb-2.5 h-6 w-6 text-slate-400" />
-            <p className="text-sm font-medium">拖拽 CSV / TSV / TXT / XLS / XLSX / JSON 文件到此处，或点击选择</p>
+            <p className="text-sm font-medium">拖拽 TXT / CSV 文件到此处，或点击选择</p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              兼容新旧版同花顺（Excel/TSV/多空格/HTML表格、千分位逗号、日期带星期），自动识别 UTF-8 / UTF-16 / GBK 编码
+              已适配同花顺 PC 版和同花顺远航版导出的数据格式，自动识别 UTF-8 / UTF-16 / GBK 编码
             </p>
             <input
               ref={fileInputRef}
@@ -259,7 +259,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
           <div>
             <div className="mb-2 flex items-center justify-between">
               <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                或者直接粘贴 CSV / JSON 文本
+                或者直接粘贴 TXT / CSV 文本
               </label>
               <button
                 onClick={() => handleParseText(rawText)}
@@ -450,7 +450,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
                 暂未导入外部数据
               </p>
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                当前默认使用系统内置的随机模拟行情。在左侧上传任意 A 股日线 CSV/JSON 后即可反复加载训练。
+                当前默认使用系统内置的随机模拟行情。在左侧上传任意 A 股日线 TXT / CSV 文件后即可反复加载训练。
               </p>
             </div>
           ) : (
@@ -666,7 +666,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
           )}
 
           <div className="pt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            数据格式说明：导入数据仅保存在浏览器本地（localStorage），不会上传至任何服务器。支持同花顺、通达信、东方财富或 Python（akshare / tushare / baostock）导出的标准 CSV 与 JSON 文件。
+            数据格式说明：导入数据仅保存在浏览器本地（localStorage），不会上传至任何服务器。目前已测试支持同花顺 PC 版与同花顺远航版导出的 TXT / CSV 文件。
           </div>
         </section>
       </div>
