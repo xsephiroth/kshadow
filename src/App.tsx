@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import iconMinimal from './assets/images/kshadow_icon_minimal_1798437286150.jpg';
 import {
   ActiveTab,
   CustomSessionOptions,
@@ -56,6 +57,18 @@ export default function App() {
     else root.classList.remove('dark');
     saveTheme(theme);
   }, [theme]);
+
+  // Set browser tab favicon
+  useEffect(() => {
+    let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.type = 'image/jpeg';
+    link.href = iconMinimal;
+  }, []);
 
   const handleUpdateIndicators = useCallback((next: IndicatorSettings) => {
     setIndicators(next);
@@ -170,11 +183,19 @@ export default function App() {
     <div className="min-h-screen bg-[#f6f8fa] text-slate-900 dark:bg-[#0d1117] dark:text-[#e6edf3]">
       {/* Clean 3-Zone Top Bar */}
       <header className="flex h-[52px] items-center justify-between gap-8 border-b border-slate-200 bg-white px-5 dark:border-slate-800 dark:bg-[#0d1117]">
-        {/* Zone 1: Wordmark */}
+        {/* Zone 1: Brand icon + wordmark */}
         <button
           onClick={() => setActiveTab('train')}
-          className="text-base font-bold tracking-tight whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight whitespace-nowrap shrink-0"
         >
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0d1117] ring-1 ring-slate-300/60 dark:ring-slate-700/80">
+            <img
+              src={iconMinimal}
+              alt="烛影K线训练复盘"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover scale-[1.32]"
+            />
+          </span>
           烛影K线训练复盘
         </button>
 
