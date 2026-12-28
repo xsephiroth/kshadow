@@ -228,6 +228,12 @@ export default function App() {
               </button>
             );
           })}
+          <a
+            href="/guide.html"
+            className="relative flex h-full items-center font-medium text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-400 dark:hover:text-slate-100"
+          >
+            说明
+          </a>
         </nav>
 
         {/* Zone 3: Theme toggle + 1 Primary Action */}
