@@ -30,6 +30,7 @@ import {
   isLimitDown,
   isLimitUp,
 } from '../utils/format';
+import { loadVisibleCount, saveVisibleCount } from '../utils/storage';
 import { KlineChart } from './KlineChart';
 import { ReviewSummary } from './ReviewSummary';
 
@@ -143,9 +144,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [statusTone, setStatusTone] = useState<'neutral' | 'buy' | 'sell' | 'warn'>('neutral');
   const [isFinished, setIsFinished] = useState(false);
   const [showReviewPanel, setShowReviewPanel] = useState(true);
-  const [visibleCount, setVisibleCount] = useState(80);
+  const [visibleCount, setVisibleCount] = useState<number>(() => loadVisibleCount());
   const [focusBarIndex, setFocusBarIndex] = useState<number | null>(null);
   const [savedHistoryFlag, setSavedHistoryFlag] = useState(false);
+
+  // Persist zoom level across page reloads
+  useEffect(() => {
+    saveVisibleCount(visibleCount);
+  }, [visibleCount]);
 
   // Reset state when dataset or roundKey changes
   useEffect(() => {

@@ -11,6 +11,7 @@ const KEYS = {
   CUSTOM_DATASETS: 'ashare_trainer_datasets_v1',
   SESSION_HISTORY: 'ashare_trainer_history_v1',
   THEME: 'ashare_trainer_theme_v1',
+  VISIBLE_COUNT: 'ashare_trainer_visible_count_v1',
 };
 
 export const DEFAULT_INDICATOR_SETTINGS: IndicatorSettings = {
@@ -122,6 +123,27 @@ export function loadTheme(): 'dark' | 'light' {
 export function saveTheme(theme: 'dark' | 'light'): void {
   try {
     localStorage.setItem(KEYS.THEME, theme);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadVisibleCount(fallback = 80): number {
+  try {
+    const raw = localStorage.getItem(KEYS.VISIBLE_COUNT);
+    if (!raw) return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(12, Math.min(300, Math.round(n)));
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveVisibleCount(count: number): void {
+  try {
+    const clamped = Math.max(12, Math.min(300, Math.round(count)));
+    localStorage.setItem(KEYS.VISIBLE_COUNT, String(clamped));
   } catch {
     // ignore
   }
