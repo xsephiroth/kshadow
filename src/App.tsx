@@ -58,16 +58,24 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
-  // Set browser tab favicon
+  // Dynamically resolve canonical URL and og:url for SPA routing/sharing
   useEffect(() => {
-    let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
+    const currentUrl = `${window.location.origin}${window.location.pathname}`;
+    let canonical = document.querySelector<HTMLLinkElement>("link[rel='canonical']");
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
     }
-    link.type = 'image/jpeg';
-    link.href = iconMinimal;
+    canonical.href = currentUrl;
+
+    let ogUrl = document.querySelector<HTMLMetaElement>("meta[property='og:url']");
+    if (!ogUrl) {
+      ogUrl = document.createElement('meta');
+      ogUrl.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrl);
+    }
+    ogUrl.content = currentUrl;
   }, []);
 
   const handleUpdateIndicators = useCallback((next: IndicatorSettings) => {

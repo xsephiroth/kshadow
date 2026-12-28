@@ -3,19 +3,91 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>烛影K线训练复盘</title>
-    <meta name="description" content="面向A股交易者的日K线复盘训练工具，支持随机模拟行情、自定义数据源导入、均线配置及MACD/KDJ技术指标。" />
-    <meta property="og:title" content="烛影K线训练复盘" />
-    <meta property="og:description" content="面向A股交易者的日K线复盘训练工具，支持随机模拟行情、自定义数据源导入、均线配置及MACD/KDJ技术指标。" />
+    <title>烛影K线训练复盘 - A股日K线模拟交易与同花顺复盘工具</title>
+    <meta
+      name="description"
+      content="烛影K线训练复盘（kshadow）是一款面向A股交易者的免费日K线盲测训练与复盘工具。支持随机模拟行情与自定义导入同花顺PC版、同花顺远航版导出的TXT/CSV日线数据，还原T+1与涨跌停交易规则，内置MA均线、成交量、MACD与KDJ指标，助力打磨盘感与交易纪律。"
+    />
+    <meta
+      name="keywords"
+      content="烛影K线训练复盘,kshadow,A股K线训练,日K线复盘,模拟炒股训练,同花顺复盘,同花顺远航版,MACD,KDJ,均线,涨跌停,交易纪律"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#0d1117" />
+    <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
+    <link rel="apple-touch-icon" href="/favicon.jpg" />
+
+    <!-- OpenGraph -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="烛影K线训练复盘 (kshadow)" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content="烛影K线训练复盘 - A股日K线模拟交易与同花顺复盘工具" />
+    <meta
+      property="og:description"
+      content="免费A股日K线盲测训练与复盘工具，支持同花顺PC版/远航版TXT与CSV导入、涨跌停交易规则及MA/MACD/KDJ技术指标。"
+    />
+    <meta property="og:image" content="/og-cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="烛影K线训练复盘 kshadow - A股日K线模拟交易与复盘工具" />
+
+    <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="烛影K线训练复盘 - A股日K线模拟交易与同花顺复盘工具" />
+    <meta
+      name="twitter:description"
+      content="免费A股日K线盲测训练与复盘工具，支持同花顺PC版/远航版TXT与CSV导入、涨跌停交易规则及MA/MACD/KDJ技术指标。"
+    />
+    <meta name="twitter:image" content="/og-cover.jpg" />
+
+    <!-- Schema.org JSON-LD -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "烛影K线训练复盘",
+        "alternateName": "kshadow",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "All",
+        "inLanguage": "zh-CN",
+        "description": "面向A股交易者的日K线盲测训练与复盘工具，支持随机模拟行情、同花顺PC版与同花顺远航版导出的TXT/CSV自定义数据导入、涨跌停交易规则、均线配置及MACD/KDJ技术指标。",
+        "featureList": [
+          "A股日K线盲测复盘训练",
+          "多阶段随机模拟行情生成",
+          "支持同花顺PC版与同花顺远航版TXT/CSV导入",
+          "还原涨停可卖不可买、跌停可买不可卖规则",
+          "支持主板10%、创业板/科创板20%、北交所30%、ST 5%涨跌幅限制",
+          "自定义均线周期与MACD/KDJ独立多选副图",
+          "K线自由缩放与历史战绩本地保存"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "CNY"
+        }
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="max-width:720px;margin:48px auto;padding:0 20px;font-family:sans-serif;line-height:1.7;color:#1e293b;">
+        <h1>烛影K线训练复盘（kshadow）</h1>
+        <p>
+          面向 A 股交易者的免费日 K 线盲测训练与复盘工具。支持内置多阶段随机模拟行情，也可导入同花顺 PC 版和同花顺远航版导出的 TXT / CSV 历史日线数据（数据仅保存在浏览器本地）。
+        </p>
+        <p>
+          核心功能：还原 A 股涨跌停与 100 股整数倍交易规则（主板 ±10%、创业板/科创板 ±20%、北交所 ±30%、ST ±5%），支持自定义 MA 均线、成交量、MACD 与 KDJ 副图开关、K 线缩放、指定训练起止区间及交易战绩统计。请启用 JavaScript 以使用完整交互功能。
+        </p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
