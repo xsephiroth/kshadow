@@ -3,7 +3,9 @@ import {
   ChevronRight,
   Flag,
   Maximize2,
+  ReceiptText,
   SlidersHorizontal,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -147,6 +149,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [visibleCount, setVisibleCount] = useState<number>(() => loadVisibleCount());
   const [focusBarIndex, setFocusBarIndex] = useState<number | null>(null);
   const [savedHistoryFlag, setSavedHistoryFlag] = useState(false);
+  const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
 
   // Persist zoom level across page reloads
   useEffect(() => {
@@ -178,6 +181,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     setShowReviewPanel(true);
     setFocusBarIndex(null);
     setSavedHistoryFlag(false);
+    setMobileInfoOpen(false);
     setStatusMessage('新局已就绪：决定当日操作后将自动跳转至下一交易日');
     setStatusTone('neutral');
   }, [dataset.id, roundKey, bounds.startIdx, trainingConfig.initialCapital, dataset.bars]);
@@ -641,6 +645,13 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (mobileInfoOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setMobileInfoOpen(false);
+        }
+        return;
+      }
       if (isModalOpen) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -679,7 +690,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isModalOpen, isFinished, handleBuy, handleSell, handleSkip, visibleBars.length]);
+  }, [mobileInfoOpen, isModalOpen, isFinished, handleBuy, handleSell, handleSkip, visibleBars.length]);
 
   const activeMetrics = useMemo(
     () => computeMetrics(equityPoints, trades),
@@ -697,10 +708,179 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const progressPct = Math.min(100, (dayNumber / bounds.roundLen) * 100);
   const effectiveBlind = trainingConfig.blindMode && !isFinished;
 
+  const renderSidePanelContent = (isMobileModal: boolean) => (
+    <>
+      {/* Current Bar Quote */}
+      <div className="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+        <div className="flex items-baseline justify-between">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            当日收盘价 · ±{effectiveLimitPct}%
+          </span>
+          <span
+            className={`text-xs ${
+              hitLimitUp
+                ? 'font-semibold text-red-600 dark:text-red-400'
+                : hitLimitDown
+                ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {hitLimitUp ? '涨停' : hitLimitDown ? '跌停' : effectiveBlind ? `第${dayNumber}日` : currentBar?.date}
+          </span>
+        </div>
+        <div className="mt-1 flex items-baseline gap-2.5">
+          <span
+            className={`font-mono text-2xl font-semibold tabular-nums ${colorBySign(dayChangePct)}`}
+          >
+            {formatPrice(currentBar?.close)}
+          </span>
+          <span className={`font-mono text-sm font-medium tabular-nums ${colorBySign(dayChangePct)}`}>
+            {formatSignedPct(dayChangePct)}
+          </span>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-xs tabular-nums">
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">开盘</span>
+            <span>{formatPrice(currentBar?.open)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">最高</span>
+            <span>{formatPrice(currentBar?.high)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">最低</span>
+            <span>{formatPrice(currentBar?.low)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">成交量</span>
+            <span>{formatVolume(currentBar?.volume)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Account & Position */}
+      <div className="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+        <h3 className="mb-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+          模拟账户
+        </h3>
+        <div className="space-y-2 text-xs">
+          <div className="flex items-baseline justify-between">
+            <span className="text-slate-500 dark:text-slate-400">总资产</span>
+            <span className="font-mono text-sm font-semibold tabular-nums">
+              {formatCurrency(totalEquity)}
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="text-slate-500 dark:text-slate-400">累计收益</span>
+            <span className={`font-mono font-semibold tabular-nums ${colorBySign(totalReturnPct)}`}>
+              {formatSignedPct(totalReturnPct)}
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="text-slate-500 dark:text-slate-400">同期标的</span>
+            <span className={`font-mono tabular-nums ${colorBySign(benchmarkReturnPct)}`}>
+              {formatSignedPct(benchmarkReturnPct)}
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="text-slate-500 dark:text-slate-400">可用资金</span>
+            <span className="font-mono tabular-nums">{formatCurrency(cash)}</span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="text-slate-500 dark:text-slate-400">当前仓位</span>
+            <span className="font-mono tabular-nums">{positionPct.toFixed(1)}%</span>
+          </div>
+        </div>
+
+        <div className="mt-3.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="mb-2 flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-500 dark:text-slate-400">当前持仓</span>
+            <span className="font-mono tabular-nums">
+              {shares > 0 ? `${formatShares(shares)} 股` : '空仓'}
+            </span>
+          </div>
+          {shares > 0 && (
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">持仓成本</span>
+                <span className="font-mono tabular-nums">{formatPrice(avgCost)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">持仓市值</span>
+                <span className="font-mono tabular-nums">{formatCurrency(positionValue)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">浮动盈亏</span>
+                <span className={`font-mono font-semibold tabular-nums ${colorBySign(floatingPnl)}`}>
+                  {formatSignedCurrency(floatingPnl)} ({formatSignedPct(floatingPnlPct)})
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Current Session Trades */}
+      <div className={isMobileModal ? 'flex flex-col' : 'flex min-h-0 flex-1 flex-col'}>
+        <div className="flex items-center justify-between px-4 py-2.5">
+          <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            本局交易记录 ({trades.length})
+          </h3>
+        </div>
+        <div className={isMobileModal ? 'px-4 pb-4' : 'flex-1 overflow-y-auto px-4 pb-3'}>
+          {trades.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              暂无成交记录
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              {[...trades].reverse().map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    setFocusBarIndex(t.barIndex);
+                    if (isMobileModal) setMobileInfoOpen(false);
+                  }}
+                  className="flex w-full flex-col gap-0.5 py-2.5 text-left transition-colors hover:opacity-85"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span
+                      className={`font-semibold ${
+                        t.side === 'buy'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {t.side === 'buy' ? '买入' : t.reason ? `卖出(${t.reason})` : '卖出'} ·{' '}
+                      {formatPrice(t.price)}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                      {effectiveBlind ? `第${t.barIndex - bounds.startIdx + 1}日` : t.date.slice(5)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                    <span>{formatShares(t.shares)} 股</span>
+                    {t.realizedPnl !== undefined ? (
+                      <span className={colorBySign(t.realizedPnl)}>
+                        {formatSignedCurrency(t.realizedPnl)} ({formatSignedPct(t.returnPct)})
+                      </span>
+                    ) : (
+                      <span>费 {formatCurrency(t.fee)}</span>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+
   return (
-    <div className="flex min-h-[calc(100dvh-89px)] w-full flex-col lg:h-[calc(100dvh-52px)] lg:min-h-[600px] lg:overflow-hidden">
+    <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-[#0d1117]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Left: Symbol & Progress */}
         {(() => {
           const symbolLabel = effectiveBlind
@@ -871,10 +1051,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       </div>
 
       {/* Main Split Workspace */}
-      <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Left: Chart + Decision Dock */}
-        <div className="flex min-w-0 flex-col lg:flex-1 lg:overflow-hidden">
-          <div className="h-[54dvh] min-h-[340px] max-h-[540px] w-full shrink-0 lg:h-auto lg:max-h-none lg:min-h-0 lg:flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 w-full flex-1">
             <KlineChart
               bars={visibleBars}
               indicators={calculatedIndicators}
@@ -896,24 +1076,55 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
           {/* Review Summary Panel OR Bottom Decision Dock */}
           {isFinished && showReviewPanel ? (
-            <ReviewSummary
-              dataset={dataset}
-              startDate={dataset.bars[bounds.startIdx]?.date ?? ''}
-              endDate={dataset.bars[currentIdx]?.date ?? ''}
-              initialCapital={trainingConfig.initialCapital}
-              metrics={activeMetrics}
-              equityPoints={equityPoints}
-              trades={trades}
-              isDark={isDark}
-              onSelectTradeBar={(idx) => setFocusBarIndex(idx)}
-              onNewRound={onNewRound}
-              onCloseOverlay={() => setShowReviewPanel(false)}
-            />
+            <div className="max-h-[48dvh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible">
+              <ReviewSummary
+                dataset={dataset}
+                startDate={dataset.bars[bounds.startIdx]?.date ?? ''}
+                endDate={dataset.bars[currentIdx]?.date ?? ''}
+                initialCapital={trainingConfig.initialCapital}
+                metrics={activeMetrics}
+                equityPoints={equityPoints}
+                trades={trades}
+                isDark={isDark}
+                onSelectTradeBar={(idx) => setFocusBarIndex(idx)}
+                onNewRound={onNewRound}
+                onCloseOverlay={() => setShowReviewPanel(false)}
+              />
+            </div>
           ) : (
-            <div className="border-t border-slate-200 bg-white px-3 py-2.5 sm:px-4 sm:py-3 dark:border-slate-800 dark:bg-[#161b22]">
+            <div className="shrink-0 border-t border-slate-200 bg-white px-3 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3 lg:pb-3 dark:border-slate-800 dark:bg-[#161b22]">
+              {/* Mobile Compact Quote/Account Bar (opens modal with full quote, account & trade log) */}
+              <button
+                type="button"
+                onClick={() => setMobileInfoOpen(true)}
+                className="mb-2 flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-left text-xs transition-colors active:bg-slate-100 lg:hidden dark:border-slate-700/80 dark:bg-[#0d1117] dark:active:bg-slate-800"
+              >
+                <div className="flex min-w-0 items-center gap-2 font-mono tabular-nums">
+                  <span className={`font-semibold ${colorBySign(dayChangePct)}`}>
+                    {formatPrice(currentBar?.close)}
+                  </span>
+                  <span className={`text-[11px] font-medium ${colorBySign(dayChangePct)}`}>
+                    {hitLimitUp ? '涨停' : hitLimitDown ? '跌停' : formatSignedPct(dayChangePct)}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                    |
+                  </span>
+                  <span className={`truncate text-[11px] font-medium ${colorBySign(totalReturnPct)}`}>
+                    {formatSignedPct(totalReturnPct)}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    仓{positionPct.toFixed(0)}%
+                  </span>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 font-medium text-slate-700 whitespace-nowrap dark:text-slate-200">
+                  <ReceiptText className="h-3.5 w-3.5" />
+                  <span>记录({trades.length})</span>
+                </span>
+              </button>
+
               {/* Last action feedback line */}
               <div
-                className={`mb-2.5 flex items-center justify-between gap-3 text-xs ${
+                className={`mb-2 flex items-center justify-between gap-3 text-xs sm:mb-2.5 ${
                   statusTone === 'buy'
                     ? 'text-red-600 dark:text-red-400'
                     : statusTone === 'sell'
@@ -1020,171 +1231,42 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           )}
         </div>
 
-        {/* Right Panel (below decision dock on mobile/tablet, right sidebar on desktop): Day Quote, Account & Trade Log */}
-        <aside className="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[290px] lg:border-t-0 lg:border-l dark:border-slate-800 dark:bg-[#0d1117]">
-          {/* Current Bar Quote */}
-          <div className="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
-            <div className="flex items-baseline justify-between">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                当日收盘价 · ±{effectiveLimitPct}%
-              </span>
-              <span
-                className={`text-xs ${
-                  hitLimitUp
-                    ? 'font-semibold text-red-600 dark:text-red-400'
-                    : hitLimitDown
-                    ? 'font-semibold text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {hitLimitUp ? '涨停' : hitLimitDown ? '跌停' : effectiveBlind ? `第${dayNumber}日` : currentBar?.date}
-              </span>
-            </div>
-            <div className="mt-1 flex items-baseline gap-2.5">
-              <span
-                className={`font-mono text-2xl font-semibold tabular-nums ${colorBySign(dayChangePct)}`}
-              >
-                {formatPrice(currentBar?.close)}
-              </span>
-              <span className={`font-mono text-sm font-medium tabular-nums ${colorBySign(dayChangePct)}`}>
-                {formatSignedPct(dayChangePct)}
-              </span>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-xs tabular-nums">
-              <div className="flex justify-between">
-                <span className="text-slate-500 dark:text-slate-400">开盘</span>
-                <span>{formatPrice(currentBar?.open)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 dark:text-slate-400">最高</span>
-                <span>{formatPrice(currentBar?.high)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 dark:text-slate-400">最低</span>
-                <span>{formatPrice(currentBar?.low)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 dark:text-slate-400">成交量</span>
-                <span>{formatVolume(currentBar?.volume)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Account & Position */}
-          <div className="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
-            <h3 className="mb-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              模拟账户
-            </h3>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-baseline justify-between">
-                <span className="text-slate-500 dark:text-slate-400">总资产</span>
-                <span className="font-mono text-sm font-semibold tabular-nums">
-                  {formatCurrency(totalEquity)}
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <span className="text-slate-500 dark:text-slate-400">累计收益</span>
-                <span className={`font-mono font-semibold tabular-nums ${colorBySign(totalReturnPct)}`}>
-                  {formatSignedPct(totalReturnPct)}
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <span className="text-slate-500 dark:text-slate-400">同期标的</span>
-                <span className={`font-mono tabular-nums ${colorBySign(benchmarkReturnPct)}`}>
-                  {formatSignedPct(benchmarkReturnPct)}
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <span className="text-slate-500 dark:text-slate-400">可用资金</span>
-                <span className="font-mono tabular-nums">{formatCurrency(cash)}</span>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <span className="text-slate-500 dark:text-slate-400">当前仓位</span>
-                <span className="font-mono tabular-nums">{positionPct.toFixed(1)}%</span>
-              </div>
-            </div>
-
-            <div className="mt-3.5 border-t border-slate-200 pt-3 dark:border-slate-800">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-500 dark:text-slate-400">当前持仓</span>
-                <span className="font-mono tabular-nums">
-                  {shares > 0 ? `${formatShares(shares)} 股` : '空仓'}
-                </span>
-              </div>
-              {shares > 0 && (
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">持仓成本</span>
-                    <span className="font-mono tabular-nums">{formatPrice(avgCost)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">持仓市值</span>
-                    <span className="font-mono tabular-nums">{formatCurrency(positionValue)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">浮动盈亏</span>
-                    <span className={`font-mono font-semibold tabular-nums ${colorBySign(floatingPnl)}`}>
-                      {formatSignedCurrency(floatingPnl)} ({formatSignedPct(floatingPnlPct)})
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Current Session Trades */}
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center justify-between px-4 py-2.5">
-              <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                本局交易记录 ({trades.length})
-              </h3>
-            </div>
-            <div className="max-h-[360px] flex-1 overflow-y-auto px-4 pb-3 lg:max-h-none">
-              {trades.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  暂无成交记录
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {[...trades].reverse().map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setFocusBarIndex(t.barIndex)}
-                      className="flex w-full flex-col gap-0.5 py-2.5 text-left transition-colors hover:opacity-85"
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span
-                          className={`font-semibold ${
-                            t.side === 'buy'
-                              ? 'text-red-600 dark:text-red-400'
-                              : 'text-emerald-600 dark:text-emerald-400'
-                          }`}
-                        >
-                          {t.side === 'buy' ? '买入' : t.reason ? `卖出(${t.reason})` : '卖出'} ·{' '}
-                          {formatPrice(t.price)}
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                          {effectiveBlind ? `第${t.barIndex - bounds.startIdx + 1}日` : t.date.slice(5)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                        <span>{formatShares(t.shares)} 股</span>
-                        {t.realizedPnl !== undefined ? (
-                          <span className={colorBySign(t.realizedPnl)}>
-                            {formatSignedCurrency(t.realizedPnl)} ({formatSignedPct(t.returnPct)})
-                          </span>
-                        ) : (
-                          <span>费 {formatCurrency(t.fee)}</span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+        {/* Desktop Right Panel: Day Quote, Account & Trade Log */}
+        <aside className="hidden w-[290px] shrink-0 flex-col border-l border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-[#0d1117]">
+          {renderSidePanelContent(false)}
         </aside>
       </div>
+
+      {/* Mobile / Tablet Modal: Day Quote, Account & Trade Log */}
+      {mobileInfoOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[1px] sm:items-center sm:p-4 lg:hidden"
+          onClick={() => setMobileInfoOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="行情与交易记录"
+            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-xl border border-slate-200 bg-white shadow-xl sm:max-w-md sm:rounded-xl dark:border-slate-700 dark:bg-[#0d1117]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+              <span className="text-sm font-semibold">行情 · 账户 · 交易记录</span>
+              <button
+                type="button"
+                onClick={() => setMobileInfoOpen(false)}
+                aria-label="关闭"
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+              {renderSidePanelContent(true)}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
