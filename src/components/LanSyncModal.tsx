@@ -465,7 +465,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
     if (!pc) return;
     const unpacked = unpackWebRtcSignal(raw);
     if (!unpacked || unpacked.type !== 'answer') {
-      setP2pError('回执码格式不正确，请扫描或粘贴手机端生成的回执码');
+      setP2pError('回执码格式不正确，请扫描或粘贴接收端生成的回执码');
       return;
     }
     setShowP2pScanner(false);
@@ -484,7 +484,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
     async (raw: string) => {
       const unpacked = unpackWebRtcSignal(raw);
       if (!unpacked || unpacked.type !== 'offer') {
-        setP2pError('连接码格式不正确，请扫描或粘贴电脑端生成的连接二维码');
+        setP2pError('连接码格式不正确，请扫描或粘贴发送端生成的连接二维码');
         return;
       }
       cleanupPeer();
@@ -723,7 +723,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
           <div>
             <h2 className="text-base font-semibold">跨设备同步数据源</h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              电脑与手机直传，不经过任何云端服务器
+              设备间直接传输，不经过任何云端服务器
             </p>
           </div>
           <button
@@ -787,7 +787,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
-              发送（电脑）
+              发送端
             </button>
             <button
               type="button"
@@ -802,7 +802,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
-              接收（手机）
+              接收端
             </button>
           </div>
         </div>
@@ -936,7 +936,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   )}
 
                   <p className="mt-2.5 text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    在手机打开本应用「数据 → 跨设备同步 → 接收」，对准此二维码即可自动接收（预计约{' '}
+                    在接收端打开本应用「数据 → 跨设备同步 → 接收端」，对准此二维码即可自动接收（预计约{' '}
                     {estimatedSeconds} 秒）。
                     {qrPayload.frames.length > 35 &&
                       ' 数据量较大，也可切换至「局域网直连」或下方导出文件传送。'}
@@ -999,7 +999,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   <div className="mt-3.5 w-full max-w-[280px]">
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="text-slate-600 dark:text-slate-300">
-                        {rxTotal > 0 ? `正在接收：${rxReceived} / ${rxTotal} 帧` : '对准电脑屏幕上的二维码...'}
+                        {rxTotal > 0 ? `正在接收：${rxReceived} / ${rxTotal} 帧` : '对准发送端屏幕上的二维码...'}
                       </span>
                       {rxTotal > 0 && (
                         <span className="font-mono text-slate-500 tabular-nums">
@@ -1065,7 +1065,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                     生成局域网连接码
                   </button>
                   <p className="text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    适合批量一次发送多组大数据源。请确保电脑与手机连接同一个 Wi-Fi。
+                    适合批量一次发送多组大数据源。请确保发送端与接收端连接同一个 Wi-Fi。
                   </p>
                 </div>
               )}
@@ -1080,7 +1080,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                 <div className="space-y-4">
                   <div className="flex flex-col items-center gap-2">
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                      第 1 步：请用手机「接收（手机）」扫码（多帧自动切换，对准约 1-2 秒）或复制连接码
+                      第 1 步：请用另一台设备的「接收端」扫码（多帧自动切换，对准约 1-2 秒）或复制连接码
                     </span>
                     {renderP2pSignalQrBlock(220)}
                     <button
@@ -1096,7 +1096,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   <div className="border-t border-slate-200 pt-3.5 dark:border-slate-800">
                     <div className="mb-2 flex items-center justify-between text-xs">
                       <span className="font-medium text-slate-700 dark:text-slate-200">
-                        第 2 步：填入手机生成的回执码建立直连
+                        第 2 步：填入接收端生成的回执码建立直连
                       </span>
                       <button
                         type="button"
@@ -1170,7 +1170,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   <CheckCircle2 className="mb-2.5 h-10 w-10 text-emerald-500" />
                   <h3 className="text-base font-semibold">发送完成</h3>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    手机已确认接收 {p2pDoneCount} 组数据源：
+                    接收端已确认接收 {p2pDoneCount} 组数据源：
                   </p>
                   <p className="mt-1 text-xs font-medium">{p2pDoneNames.join('、')}</p>
                   <div className="mt-4 flex gap-2.5">
@@ -1223,7 +1223,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
                     >
                       <Camera className="h-4 w-4" />
-                      {showP2pScanner ? '关闭摄像头' : '扫描电脑连接二维码'}
+                      {showP2pScanner ? '关闭摄像头' : '扫描发送端连接二维码'}
                     </button>
                     {showP2pScanner && (
                       <div className="flex flex-col items-center">
@@ -1235,7 +1235,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
 
                   <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
                     <label className="mb-1.5 block text-xs text-slate-500 dark:text-slate-400">
-                      或粘贴电脑端的连接码（KSO| 开头）
+                      或粘贴发送端的连接码（KSO| 开头）
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -1267,7 +1267,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
               {p2pStatus === 'showing_answer' && localSignal && (
                 <div className="flex flex-col items-center gap-2.5">
                   <span className="text-center text-xs font-medium text-slate-700 dark:text-slate-200">
-                    请让电脑端扫描下方回执二维码（多帧自动切换），或复制回执码发送至电脑
+                    请让发送端扫描下方回执二维码（多帧自动切换），或复制回执码发送至发送端
                   </span>
                   {renderP2pSignalQrBlock(228)}
                   <div className="flex items-center gap-2">
@@ -1288,7 +1288,7 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                     </button>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    等待电脑端确认连接后将自动开始接收...
+                    等待发送端确认连接后将自动开始接收...
                   </p>
                 </div>
               )}
