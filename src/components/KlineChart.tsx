@@ -141,6 +141,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   });
   const hideTimerRef = useRef<number | null>(null);
   const prevLenRef = useRef(bars.length);
+  const prevReviewEndRef = useRef<number | null>(reviewEndIndex);
 
   // Reset viewport back to the latest starting bar when a new round/dataset begins
   useEffect(() => {
@@ -163,18 +164,38 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     setIsDraggingVScale(false);
     setHoverAxisPane(null);
     prevLenRef.current = bars.length;
+    prevReviewEndRef.current = reviewEndIndex;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
+  // Center the chart on the [trainingStartIndex, reviewEndIndex] range when entering review mode
+  useEffect(() => {
+    if (reviewEndIndex !== null && prevReviewEndRef.current === null && bars.length > 0) {
+      const clampedVis = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, visibleCount));
+      const rangeCenter = Math.floor((trainingStartIndex + reviewEndIndex) / 2);
+      const defaultStartSlot = Math.max(0, bars.length - clampedVis);
+      const desiredStartSlot = rangeCenter - Math.floor(clampedVis / 2);
+      const minOffset = defaultStartSlot - (bars.length - 1);
+      const maxOffset = defaultStartSlot + (clampedVis - 1);
+      const nextOffset = Math.max(
+        minOffset,
+        Math.min(maxOffset, defaultStartSlot - desiredStartSlot)
+      );
+      setRightOffset(nextOffset);
+      prevLenRef.current = bars.length;
+    }
+    prevReviewEndRef.current = reviewEndIndex;
+  }, [reviewEndIndex, trainingStartIndex, bars.length, visibleCount]);
+
   // When a new day arrives during training, snap back to latest bar if user wasn't far away
   useEffect(() => {
-    if (bars.length > prevLenRef.current) {
+    if (reviewEndIndex === null && bars.length > prevLenRef.current) {
       if (Math.abs(rightOffset) <= 3) {
         setRightOffset(0);
       }
     }
     prevLenRef.current = bars.length;
-  }, [bars.length, rightOffset]);
+  }, [bars.length, rightOffset, reviewEndIndex]);
 
   // Reset rightOffset if focusBarIndex is requested
   useEffect(() => {
