@@ -156,27 +156,36 @@ function splitDelimitedLine(line: string, delimiter: DelimiterKind): string[] {
 }
 
 const DATE_ONLY_RE = /^(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{8})$/;
+const TIME_ONLY_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 const WEEKDAY_ONLY_RE = /^(星期|周)?[一二三四五六日天]$/;
 
 /**
- * When a comma-delimited CSV has unquoted "2019-05-06,一", merge the date and weekday tokens back into one cell
- * so subsequent OHLC columns do not shift right by one.
+ * Repair row alignment when a single timestamp/date cell gets split into two tokens:
+ * - Space-aligned intraday exports (e.g. "2026/02/24 09:45" split into "2026/02/24" + "09:45")
+ * - Unquoted comma-delimited date+weekday exports (e.g. "2019-05-06,一")
  */
-function repairCsvRowAlignment(cells: string[], headerCount: number): string[] {
+function repairRowAlignment(
+  cells: string[],
+  headerCount: number,
+  allowWeekdayMerge: boolean
+): string[] {
   if (cells.length <= headerCount) return cells;
   const merged: string[] = [];
   for (let i = 0; i < cells.length; i++) {
-    if (
-      i + 1 < cells.length &&
-      merged.length + (cells.length - i) > headerCount &&
-      DATE_ONLY_RE.test(cells[i]) &&
-      WEEKDAY_ONLY_RE.test(cells[i + 1])
-    ) {
-      merged.push(`${cells[i]},${cells[i + 1]}`);
-      i += 1;
-    } else {
-      merged.push(cells[i]);
+    const canMergeMore = merged.length + (cells.length - i) > headerCount;
+    if (i + 1 < cells.length && canMergeMore && DATE_ONLY_RE.test(cells[i])) {
+      if (TIME_ONLY_RE.test(cells[i + 1])) {
+        merged.push(`${cells[i]} ${cells[i + 1]}`);
+        i += 1;
+        continue;
+      }
+      if (allowWeekdayMerge && WEEKDAY_ONLY_RE.test(cells[i + 1])) {
+        merged.push(`${cells[i]},${cells[i + 1]}`);
+        i += 1;
+        continue;
+      }
     }
+    merged.push(cells[i]);
   }
   return merged;
 }
@@ -487,8 +496,7 @@ export function parseRawMarketData(raw: string): ParsedTableResult {
     .slice(headerLineIdx + 1)
     .map((line) => {
       const cells = splitDelimitedLine(line, bestDelimiter);
-      const aligned =
-        bestDelimiter === ',' ? repairCsvRowAlignment(cells, headers.length) : cells;
+      const aligned = repairRowAlignment(cells, headers.length, bestDelimiter === ',');
       return aligned.slice(0, headers.length);
     })
     .filter((cells) => cells.filter(Boolean).length >= 4);
@@ -512,13 +520,28 @@ export function parseRawMarketData(raw: string): ParsedTableResult {
   };
 }
 
+function formatTimeSuffix(h: string, mi: string, sec?: string): string {
+  const hh = h.padStart(2, '0');
+  const mm = mi.padStart(2, '0');
+  if (sec && sec !== '00' && sec !== '0') {
+    return ` ${hh}:${mm}:${sec.padStart(2, '0')}`;
+  }
+  return ` ${hh}:${mm}`;
+}
+
 function excelSerialToDateString(serial: number): string | null {
   if (!Number.isFinite(serial) || serial < 20000 || serial > 80000) return null;
   const epoch = Date.UTC(1899, 11, 30);
-  const dt = new Date(epoch + Math.round(serial) * 86400000);
+  const totalMinutes = Math.round(serial * 1440);
+  const dt = new Date(epoch + totalMinutes * 60000);
   const y = dt.getUTCFullYear();
   const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const d = String(dt.getUTCDate()).padStart(2, '0');
+  const hh = dt.getUTCHours();
+  const mm = dt.getUTCMinutes();
+  if (hh !== 0 || mm !== 0) {
+    return `${y}-${m}-${d} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
   return `${y}-${m}-${d}`;
 }
 
@@ -526,23 +549,43 @@ export function normalizeDateString(raw: string): string | null {
   const s = cleanCellText(raw).replace(/[年月]/g, '-').replace(/日/g, '');
   if (!s) return null;
 
-  // Handle YYYYMMDD (optionally followed by ",一" or weekday/whitespace)
-  const compact = s.match(/^(\d{4})(\d{2})(\d{2})(?:$|[,\s(（\-])/);
-  if (compact) {
-    return `${compact[1]}-${compact[2]}-${compact[3]}`;
+  // Handle compact YYYYMMDDHHmm[ss] (e.g. 202602240945)
+  const compactDt = s.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?$/);
+  if (compactDt) {
+    return `${compactDt[1]}-${compactDt[2]}-${compactDt[3]}${formatTimeSuffix(
+      compactDt[4],
+      compactDt[5],
+      compactDt[6]
+    )}`;
   }
 
-  // Handle YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD (optionally followed by ",一", "二", "(五)", " 星期一", etc.)
+  // Handle YYYYMMDD (optionally followed by HH:mm[:ss] or ",一" / weekday)
+  const compact = s.match(/^(\d{4})(\d{2})(\d{2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:$|[,\s(（\-])/);
+  if (compact) {
+    const timePart =
+      compact[4] !== undefined && compact[5] !== undefined
+        ? formatTimeSuffix(compact[4], compact[5], compact[6])
+        : '';
+    return `${compact[1]}-${compact[2]}-${compact[3]}${timePart}`;
+  }
+
+  // Handle YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD (optionally with HH:mm[:ss] or ",一", "(五)", " 星期一")
   const normalized = s.replace(/\//g, '-').replace(/\./g, '-');
-  const m = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[,\s(（\-]|[一二三四五六日天周星])/);
+  const m = normalized.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:$|[,\s(（\-]|[一二三四五六日天周星])/
+  );
   if (m) {
     const y = m[1];
     const mo = m[2].padStart(2, '0');
     const d = m[3].padStart(2, '0');
-    return `${y}-${mo}-${d}`;
+    const timePart =
+      m[4] !== undefined && m[5] !== undefined
+        ? formatTimeSuffix(m[4], m[5], m[6])
+        : '';
+    return `${y}-${mo}-${d}${timePart}`;
   }
 
-  // Handle numeric Excel serial dates (e.g. 43591 -> 2019-05-06)
+  // Handle numeric Excel serial dates (e.g. 43591 -> 2019-05-06, 46077.40625 -> 2026-02-24 09:45)
   if (/^\d{5}(?:\.\d+)?$/.test(s)) {
     return excelSerialToDateString(Number(s));
   }

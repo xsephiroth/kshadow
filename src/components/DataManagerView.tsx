@@ -564,7 +564,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
                               <div className="flex items-center gap-2 text-[11px]">
                                 <button
                                   type="button"
-                                  onClick={() => setDraftStartDate(firstDate)}
+                                  onClick={() => setDraftStartDate(firstDate.slice(0, 10))}
                                   className="hover:text-slate-900 dark:hover:text-slate-200"
                                 >
                                   最早
@@ -582,8 +582,8 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
                             </div>
                             <input
                               type="date"
-                              min={firstDate}
-                              max={lastDate}
+                              min={firstDate.slice(0, 10)}
+                              max={lastDate.slice(0, 10)}
                               value={draftStartDate}
                               onChange={(e) => setDraftStartDate(e.target.value)}
                               className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-[#0d1117]"

@@ -427,7 +427,8 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     }
 
     // 2. Vertical date gridlines & bottom X-axis labels
-    const maxLabels = Math.max(4, Math.floor(plotW / 110));
+    const isIntraday = bars.length > 0 && bars[0].date.length > 10;
+    const maxLabels = Math.max(4, Math.floor(plotW / (isIntraday ? 124 : 110)));
     const labelStep = Math.max(1, Math.ceil(slotCount / maxLabels));
     ctx.font = '11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
@@ -445,11 +446,20 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         ctx.stroke();
 
         const rawDate = bars[i].date;
-        const dateLabel = blindMode ? `D${i - trainingStartIndex + 1}` : rawDate.slice(2);
+        const dateLabel = blindMode
+          ? `D${i - trainingStartIndex + 1}`
+          : rawDate.length > 10
+          ? rawDate.slice(5, 16)
+          : rawDate.slice(2);
         const displayLabel =
           blindMode && i < trainingStartIndex ? `H${trainingStartIndex - i}` : dateLabel;
+        const halfPad = isIntraday ? 40 : 30;
         ctx.fillStyle = palette.axisText;
-        ctx.fillText(displayLabel, Math.max(30, Math.min(LEFT_PAD + plotW - 24, x)), totalH + BOTTOM_AXIS_H / 2);
+        ctx.fillText(
+          displayLabel,
+          Math.max(halfPad, Math.min(LEFT_PAD + plotW - halfPad, x)),
+          totalH + BOTTOM_AXIS_H / 2
+        );
       }
     }
 

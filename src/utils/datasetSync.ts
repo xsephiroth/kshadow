@@ -54,11 +54,19 @@ interface PackedPayload {
   d: PackedDataset[];
 }
 
+const VALID_BAR_DATE_RE = /^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?$/;
+
 function toCompactDate(date: string): string {
-  return date.replace(/-/g, '');
+  return date.replace(/[-:\s]/g, '');
 }
 
 function fromCompactDate(compact: string): string {
+  if (/^\d{14}$/.test(compact)) {
+    return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)} ${compact.slice(8, 10)}:${compact.slice(10, 12)}:${compact.slice(12, 14)}`;
+  }
+  if (/^\d{12}$/.test(compact)) {
+    return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)} ${compact.slice(8, 10)}:${compact.slice(10, 12)}`;
+  }
   if (/^\d{8}$/.test(compact)) {
     return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
   }
@@ -70,7 +78,7 @@ function sanitizeBar(raw: unknown): KLineBar | null {
     const [d, o, h, l, c, v, a] = raw;
     const date = typeof d === 'string' ? fromCompactDate(d) : '';
     if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !VALID_BAR_DATE_RE.test(date) ||
       typeof o !== 'number' ||
       typeof h !== 'number' ||
       typeof l !== 'number' ||
@@ -104,7 +112,7 @@ function sanitizeBar(raw: unknown): KLineBar | null {
     const close = Number(obj.close);
     const volume = Number(obj.volume ?? 0);
     if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !VALID_BAR_DATE_RE.test(date) ||
       !Number.isFinite(open) ||
       !Number.isFinite(high) ||
       !Number.isFinite(low) ||
