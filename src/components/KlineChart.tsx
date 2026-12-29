@@ -45,6 +45,14 @@ const MIN_VISIBLE = 12;
 const MAX_VISIBLE = 300;
 const TAP_THRESHOLD = 6;
 const CROSSHAIR_HIDE_MS = 2000;
+const MIN_VSCALE = 0.25;
+const MAX_VSCALE = 8;
+
+type VerticalPaneKey = 'main' | 'macd' | 'kdj';
+type VScales = Record<VerticalPaneKey, number>;
+
+const DEFAULT_VSCALES: VScales = { main: 1, macd: 1, kdj: 1 };
+const clampVScale = (val: number) => Math.max(MIN_VSCALE, Math.min(MAX_VSCALE, val));
 
 export const KlineChart: React.FC<KlineChartProps> = ({
   bars,
@@ -71,6 +79,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   const [hoverY, setHoverY] = useState<number | null>(null);
   const [crosshairMode, setCrosshairMode] = useState(false);
   const [isDraggingPan, setIsDraggingPan] = useState(false);
+  const [vScales, setVScales] = useState<VScales>(DEFAULT_VSCALES);
+  const [isDraggingVScale, setIsDraggingVScale] = useState(false);
+  const [hoverAxisPane, setHoverAxisPane] = useState<VerticalPaneKey | null>(null);
   const dragState = useRef<{
     active: boolean;
     startX: number;
@@ -83,6 +94,28 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     startY: 0,
     startOffset: 0,
     moved: false,
+  });
+  const vDragState = useRef<{
+    active: boolean;
+    pane: VerticalPaneKey;
+    startY: number;
+    startScale: number;
+  }>({
+    active: false,
+    pane: 'main',
+    startY: 0,
+    startScale: 1,
+  });
+  const vTouchState = useRef<{
+    active: boolean;
+    pane: VerticalPaneKey;
+    startClientY: number;
+    startScale: number;
+  }>({
+    active: false,
+    pane: 'main',
+    startClientY: 0,
+    startScale: 1,
   });
   const pinchState = useRef<{ active: boolean; startDist: number; startCount: number }>({
     active: false,
@@ -117,13 +150,18 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       hideTimerRef.current = null;
     }
     dragState.current.active = false;
+    vDragState.current.active = false;
+    vTouchState.current.active = false;
     touchState.current.active = false;
     pinchState.current.active = false;
     setRightOffset(0);
+    setVScales(DEFAULT_VSCALES);
     setHoverIdx(null);
     setHoverY(null);
     setCrosshairMode(false);
     setIsDraggingPan(false);
+    setIsDraggingVScale(false);
+    setHoverAxisPane(null);
     prevLenRef.current = bars.length;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
@@ -450,6 +488,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     const priceSpan = Math.max(0.01, maxPrice - minPrice);
     minPrice -= priceSpan * 0.06;
     maxPrice += priceSpan * 0.06;
+    if (vScales.main !== 1) {
+      const baseMid = (minPrice + maxPrice) / 2;
+      const scaledHalf = Math.max(0.005, (maxPrice - minPrice) / 2) / vScales.main;
+      minPrice = baseMid - scaledHalf;
+      maxPrice = baseMid + scaledHalf;
+    }
     const yPrice = (p: number) =>
       mainPane.top + mainTopPad + ((maxPrice - p) / (maxPrice - minPrice)) * mainInnerH;
 
@@ -471,6 +515,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.fillStyle = palette.axisText;
       ctx.fillText(formatPrice(p), LEFT_PAD + plotW + 8, y);
     }
+
+    // Clip MAs, candlesticks, and trade markers strictly to main pane plot area
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(LEFT_PAD, mainPane.top, plotW, mainPane.height);
+    ctx.clip();
 
     // Draw Moving Averages
     for (const ma of settings.mas) {
@@ -573,6 +623,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         }
       }
     }
+    ctx.restore();
 
     // Training start marker pinned to the bottom strip of the main K-line pane (never overlaps candles)
     if (trainingStartIndex >= view.startIdx && trainingStartIndex <= view.endIdx) {
@@ -625,30 +676,32 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     // Avg cost horizontal dashed line (only when holding)
     if (avgCost !== null && avgCost > 0 && avgCost >= minPrice && avgCost <= maxPrice) {
       const cy = Math.round(yPrice(avgCost)) + 0.5;
-      ctx.save();
-      ctx.strokeStyle = palette.costLine;
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(LEFT_PAD, cy);
-      ctx.lineTo(LEFT_PAD + plotW, cy);
-      ctx.stroke();
-      ctx.restore();
+      if (cy >= mainPane.top + 8 && cy <= mainPane.bottom - 8) {
+        ctx.save();
+        ctx.strokeStyle = palette.costLine;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(LEFT_PAD, cy);
+        ctx.lineTo(LEFT_PAD + plotW, cy);
+        ctx.stroke();
+        ctx.restore();
 
-      // Axis badge for cost
-      ctx.fillStyle = palette.costLine;
-      ctx.fillRect(LEFT_PAD + plotW + 2, cy - 8, RIGHT_AXIS_W - 4, 16);
-      ctx.fillStyle = '#0d1117';
-      ctx.font = 'bold 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(formatPrice(avgCost), LEFT_PAD + plotW + 7, cy);
+        // Axis badge for cost
+        ctx.fillStyle = palette.costLine;
+        ctx.fillRect(LEFT_PAD + plotW + 2, cy - 8, RIGHT_AXIS_W - 4, 16);
+        ctx.fillStyle = '#0d1117';
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(formatPrice(avgCost), LEFT_PAD + plotW + 7, cy);
+      }
     }
 
     // Last visible close dashed line
     const latestBar = bars[bars.length - 1];
     const ly = Math.round(yPrice(latestBar.close)) + 0.5;
-    if (ly >= mainPane.top && ly <= mainPane.bottom) {
+    if (ly >= mainPane.top + 8 && ly <= mainPane.bottom - 8) {
       ctx.save();
       ctx.strokeStyle = palette.priceLine;
       ctx.setLineDash([2, 3]);
@@ -793,7 +846,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           Math.abs(pt.macd ?? 0)
         );
       }
-      maxAbs *= 1.12;
+      maxAbs = Math.max(0.0001, (maxAbs * 1.12) / vScales.macd);
       const yMacd = (v: number) => mp.top + topPad + ((maxAbs - v) / (maxAbs * 2)) * innerH;
       const zeroY = Math.round(yMacd(0)) + 0.5;
 
@@ -804,6 +857,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.moveTo(LEFT_PAD, zeroY);
       ctx.lineTo(LEFT_PAD + plotW, zeroY);
       ctx.stroke();
+
+      // Clip MACD histogram & lines to MACD pane
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(LEFT_PAD, mp.top + topPad - 2, plotW, innerH + 4);
+      ctx.clip();
 
       // MACD Histogram bars
       for (let i = view.startIdx; i <= view.endIdx; i++) {
@@ -837,6 +896,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       };
       drawMacdLine('dif', palette.dif);
       drawMacdLine('dea', palette.dea);
+      ctx.restore();
 
       // Right axis ticks
       ctx.font = '10px "JetBrains Mono", monospace';
@@ -899,9 +959,15 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const spanK = Math.max(20, maxK - minK);
       minK -= spanK * 0.06;
       maxK += spanK * 0.06;
+      if (vScales.kdj !== 1) {
+        const baseMidK = (minK + maxK) / 2;
+        const scaledHalfK = Math.max(10, (maxK - minK) / 2) / vScales.kdj;
+        minK = baseMidK - scaledHalfK;
+        maxK = baseMidK + scaledHalfK;
+      }
       const yKdj = (v: number) => kp.top + topPad + ((maxK - v) / (maxK - minK)) * innerH;
 
-      // Reference lines 20 / 50 / 80
+      // Reference lines 20 / 50 / 80 (only draw lines inside visible pane range)
       ctx.save();
       ctx.setLineDash([3, 4]);
       ctx.strokeStyle = palette.grid;
@@ -911,6 +977,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.textBaseline = 'middle';
       for (const ref of [20, 50, 80]) {
         const ry = Math.round(yKdj(ref)) + 0.5;
+        if (ry < kp.top + topPad - 2 || ry > kp.bottom - botPad + 2) continue;
         ctx.beginPath();
         ctx.moveTo(LEFT_PAD, ry);
         ctx.lineTo(LEFT_PAD + plotW, ry);
@@ -918,6 +985,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         ctx.fillText(String(ref), LEFT_PAD + plotW + 8, ry);
       }
       ctx.restore();
+
+      // Clip K/D/J lines strictly to KDJ pane
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(LEFT_PAD, kp.top + topPad - 2, plotW, innerH + 4);
+      ctx.clip();
 
       const drawKdjLine = (field: 'k' | 'd' | 'j', color: string) => {
         ctx.beginPath();
@@ -941,6 +1014,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       drawKdjLine('k', palette.k);
       drawKdjLine('d', palette.d);
       drawKdjLine('j', palette.j);
+      ctx.restore();
 
       // Top-left readout
       const ak = indicators.kdj[activeIdx];
@@ -1057,6 +1131,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     reviewEndIndex,
     focusBarIndex,
     isDark,
+    vScales,
   ]);
 
   const clearHideTimer = () => {
@@ -1109,11 +1184,51 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     return true;
   };
 
+  const getScalePaneAt = (x: number, y: number): VerticalPaneKey | null => {
+    if (x < LEFT_PAD + layout.plotW || x > size.width) return null;
+    const { panes } = layout;
+    if (panes.main && y >= panes.main.top && y < panes.main.bottom) return 'main';
+    if (panes.macd && y >= panes.macd.top && y < panes.macd.bottom) return 'macd';
+    if (panes.kdj && y >= panes.kdj.top && y < panes.kdj.bottom) return 'kdj';
+    return null;
+  };
+
+  // Track mouse movement globally while dragging a vertical price/indicator axis
+  useEffect(() => {
+    if (!isDraggingVScale) return;
+    const onWindowMove = (e: MouseEvent) => {
+      const canvas = canvasRef.current;
+      if (!canvas || !vDragState.current.active) return;
+      const rect = canvas.getBoundingClientRect();
+      const y = e.clientY - rect.top;
+      const dy = y - vDragState.current.startY;
+      const { pane, startScale } = vDragState.current;
+      const nextScale = clampVScale(startScale * Math.exp(-dy / 160));
+      setVScales((prev) => (prev[pane] === nextScale ? prev : { ...prev, [pane]: nextScale }));
+    };
+    const onWindowUp = () => {
+      vDragState.current.active = false;
+      setIsDraggingVScale(false);
+    };
+    window.addEventListener('mousemove', onWindowMove);
+    window.addEventListener('mouseup', onWindowUp);
+    return () => {
+      window.removeEventListener('mousemove', onWindowMove);
+      window.removeEventListener('mouseup', onWindowUp);
+    };
+  }, [isDraggingVScale]);
+
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (vDragState.current.active) return;
     clearHideTimer();
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+
+    const axisPane = getScalePaneAt(x, y);
+    if (axisPane !== hoverAxisPane) {
+      setHoverAxisPane(axisPane);
+    }
 
     if (dragState.current.active) {
       const dx = x - dragState.current.startX;
@@ -1124,7 +1239,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     }
 
     if (crosshairMode) {
-      setCrosshairAtLocal(x, y);
+      if (axisPane) {
+        setHoverIdx(null);
+        setHoverY(null);
+      } else {
+        setCrosshairAtLocal(x, y);
+      }
       return;
     }
 
@@ -1144,10 +1264,25 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     if (e.button !== 0) return;
     clearHideTimer();
     const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    const axisPane = getScalePaneAt(x, y);
+    if (axisPane) {
+      vDragState.current = {
+        active: true,
+        pane: axisPane,
+        startY: y,
+        startScale: vScales[axisPane],
+      };
+      setIsDraggingVScale(true);
+      return;
+    }
+
     dragState.current = {
       active: true,
-      startX: e.clientX - rect.left,
-      startY: e.clientY - rect.top,
+      startX: x,
+      startY: y,
       startOffset: rightOffset,
       moved: false,
     };
@@ -1157,6 +1292,11 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (vDragState.current.active) {
+      vDragState.current.active = false;
+      setIsDraggingVScale(false);
+      return;
+    }
     if (dragState.current.active && !dragState.current.moved) {
       const rect = e.currentTarget.getBoundingClientRect();
       const x = e.clientX - rect.left;
@@ -1173,16 +1313,27 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     setIsDraggingPan(false);
   };
 
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const axisPane = getScalePaneAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (axisPane) {
+      setVScales((prev) => ({ ...prev, [axisPane]: 1 }));
+    }
+  };
+
   const handleMouseLeave = () => {
     clearHideTimer();
     dragState.current.active = false;
     setIsDraggingPan(false);
-    setCrosshairMode(false);
-    setHoverIdx(null);
-    setHoverY(null);
+    setHoverAxisPane(null);
+    if (!vDragState.current.active) {
+      setCrosshairMode(false);
+      setHoverIdx(null);
+      setHoverY(null);
+    }
   };
 
-  // Native non-passive wheel zoom (cursor-anchored), pinch-to-zoom, pan & tap-to-toggle crosshair
+  // Native non-passive wheel zoom (cursor-anchored), pinch-to-zoom, vertical axis drag, pan & tap-to-toggle crosshair
   const zoomRef = useRef({
     visibleCount,
     clampedVis: view.clampedVis,
@@ -1196,6 +1347,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     count: view.count,
     plotW: layout.plotW,
     totalH: layout.totalH,
+    width: size.width,
+    panes: layout.panes,
+    vScales,
     crosshairMode,
     onVisibleCountChange,
   });
@@ -1212,6 +1366,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     count: view.count,
     plotW: layout.plotW,
     totalH: layout.totalH,
+    width: size.width,
+    panes: layout.panes,
+    vScales,
     crosshairMode,
     onVisibleCountChange,
   };
@@ -1219,6 +1376,15 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+
+    const findAxisPane = (x: number, y: number): VerticalPaneKey | null => {
+      const z = zoomRef.current;
+      if (x < LEFT_PAD + z.plotW || x > z.width) return null;
+      if (z.panes.main && y >= z.panes.main.top && y < z.panes.main.bottom) return 'main';
+      if (z.panes.macd && y >= z.panes.macd.top && y < z.panes.macd.bottom) return 'macd';
+      if (z.panes.kdj && y >= z.panes.kdj.top && y < z.panes.kdj.bottom) return 'kdj';
+      return null;
+    };
 
     const applyZoom = (nextRaw: number, anchorX?: number) => {
       const z = zoomRef.current;
@@ -1259,6 +1425,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const z = zoomRef.current;
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      // Wheel over right price/indicator axis zooms vertically like TradingView
+      const axisPane = findAxisPane(x, y);
+      if (axisPane) {
+        const factor = e.deltaY > 0 ? 0.87 : 1.15;
+        setVScales((prev) => ({
+          ...prev,
+          [axisPane]: clampVScale(prev[axisPane] * factor),
+        }));
+        return;
+      }
+
       const base = z.clampedVis;
       const stepFactor = e.deltaY > 0 ? 1.15 : 0.87;
       const candidate =
@@ -1321,6 +1500,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       if (e.touches.length === 2) {
         e.preventDefault();
         touchState.current.active = false;
+        vTouchState.current.active = false;
         pinchState.current = {
           active: true,
           startDist: Math.max(10, touchDist(e.touches)),
@@ -1330,10 +1510,26 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         e.preventDefault();
         const t = e.touches[0];
         const rect = canvas.getBoundingClientRect();
+        const x = t.clientX - rect.left;
+        const y = t.clientY - rect.top;
+
+        const axisPane = findAxisPane(x, y);
+        if (axisPane) {
+          touchState.current.active = false;
+          vTouchState.current = {
+            active: true,
+            pane: axisPane,
+            startClientY: t.clientY,
+            startScale: zoomRef.current.vScales[axisPane],
+          };
+          return;
+        }
+
+        vTouchState.current.active = false;
         touchState.current = {
           active: true,
-          startX: t.clientX - rect.left,
-          startY: t.clientY - rect.top,
+          startX: x,
+          startY: y,
           startClientX: t.clientX,
           startClientY: t.clientY,
           startOffset: zoomRef.current.rightOffset,
@@ -1353,6 +1549,13 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         const rect = canvas.getBoundingClientRect();
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
         applyZoom(pinchState.current.startCount * scale, midX);
+      } else if (e.touches.length === 1 && vTouchState.current.active) {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dy = t.clientY - vTouchState.current.startClientY;
+        const { pane, startScale } = vTouchState.current;
+        const nextScale = clampVScale(startScale * Math.exp(-dy / 160));
+        setVScales((prev) => (prev[pane] === nextScale ? prev : { ...prev, [pane]: nextScale }));
       } else if (e.touches.length === 1 && touchState.current.active) {
         e.preventDefault();
         const z = zoomRef.current;
@@ -1379,6 +1582,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     const onTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) {
         pinchState.current.active = false;
+      }
+      if (e.touches.length === 0 && vTouchState.current.active) {
+        vTouchState.current.active = false;
+        return;
       }
       if (e.touches.length === 0 && touchState.current.active) {
         const { moved, startClientX, startClientY } = touchState.current;
@@ -1442,12 +1649,41 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         onMouseMove={handleMouseMove}
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
+        onDoubleClick={handleDoubleClick}
         onMouseLeave={handleMouseLeave}
         className={`block h-full w-full touch-none ${
-          crosshairMode ? 'cursor-crosshair' : isDraggingPan ? 'cursor-grabbing' : 'cursor-grab'
+          isDraggingVScale || hoverAxisPane
+            ? 'cursor-ns-resize'
+            : crosshairMode
+            ? 'cursor-crosshair'
+            : isDraggingPan
+            ? 'cursor-grabbing'
+            : 'cursor-grab'
         }`}
         style={{ width: size.width, height: size.height }}
       />
+      {(['main', 'macd', 'kdj'] as VerticalPaneKey[]).map((key) => {
+        const pane = layout.panes[key];
+        if (!pane || Math.abs(vScales[key] - 1) <= 0.001) return null;
+        return (
+          <button
+            key={key}
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setVScales((prev) => ({ ...prev, [key]: 1 }));
+            }}
+            title="恢复默认垂直缩放（双击坐标轴也可恢复）"
+            aria-label="恢复默认垂直缩放"
+            className="absolute right-1 z-10 inline-flex h-[18px] items-center justify-center rounded border border-blue-500/50 bg-white/95 px-1.5 text-[10px] font-medium leading-none text-blue-600 shadow-xs backdrop-blur-xs transition-colors hover:bg-blue-50 dark:border-blue-400/50 dark:bg-[#161b22]/95 dark:text-blue-400 dark:hover:bg-blue-500/15"
+            style={{ top: Math.max(pane.top + 4, pane.bottom - 22) }}
+          >
+            自动
+          </button>
+        );
+      })}
       {inspectBar && hoverIdx !== null && (
         <div className="pointer-events-none absolute top-1.5 right-[76px] hidden items-center gap-3 rounded border border-slate-300/70 bg-white/90 px-2.5 py-1 font-mono text-[11px] text-slate-700 backdrop-blur-sm sm:flex dark:border-slate-700/80 dark:bg-[#161b22]/90 dark:text-slate-300">
           <span>
