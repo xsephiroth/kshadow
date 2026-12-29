@@ -2,6 +2,7 @@ import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { CustomSessionOptions, KLineBar, StockDataset } from '../types/trading';
 
 const QR_FRAME_PREFIX = 'KS1';
+const SIGNAL_FRAME_PREFIX = 'KSS';
 const SIGNAL_OFFER_PREFIX = 'KSO';
 const SIGNAL_ANSWER_PREFIX = 'KSA';
 const BUNDLE_TAG = 'kshadow-datasets-bundle';
@@ -240,19 +241,19 @@ export function decodeDatasetsFromCompressed(b64: string): StockDataset[] {
   return reconstructed;
 }
 
-export function buildQrFrames(
-  datasets: StockDataset[],
-  maxChunkChars = 360
-): { frames: string[]; sessionId: string; compressedChars: number } {
-  const encoded = encodeDatasetsToCompressed(datasets);
+export function buildTextQrFrames(
+  encoded: string,
+  prefix: string,
+  maxChunkChars: number
+): { frames: string[]; sessionId: string } {
   const sessionId = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
   const total = Math.max(1, Math.ceil(encoded.length / maxChunkChars));
   const frames: string[] = [];
   for (let i = 0; i < total; i += 1) {
     const chunk = encoded.slice(i * maxChunkChars, (i + 1) * maxChunkChars);
-    frames.push(`${QR_FRAME_PREFIX}|${sessionId}|${i}|${total}|${chunk}`);
+    frames.push(`${prefix}|${sessionId}|${i}|${total}|${chunk}`);
   }
-  return { frames, sessionId, compressedChars: encoded.length };
+  return { frames, sessionId };
 }
 
 export interface ParsedQrFrame {
@@ -262,9 +263,9 @@ export interface ParsedQrFrame {
   chunk: string;
 }
 
-export function parseQrFrame(text: string): ParsedQrFrame | null {
+export function parseTextQrFrame(text: string, prefix: string): ParsedQrFrame | null {
   const trimmed = text.trim();
-  if (!trimmed.startsWith(`${QR_FRAME_PREFIX}|`)) return null;
+  if (!trimmed.startsWith(`${prefix}|`)) return null;
   const parts = trimmed.split('|');
   if (parts.length < 5) return null;
   const sessionId = parts[1];
@@ -283,6 +284,30 @@ export function parseQrFrame(text: string): ParsedQrFrame | null {
     return null;
   }
   return { sessionId, index, total, chunk };
+}
+
+export function buildQrFrames(
+  datasets: StockDataset[],
+  maxChunkChars = 260
+): { frames: string[]; sessionId: string; compressedChars: number } {
+  const encoded = encodeDatasetsToCompressed(datasets);
+  const { frames, sessionId } = buildTextQrFrames(encoded, QR_FRAME_PREFIX, maxChunkChars);
+  return { frames, sessionId, compressedChars: encoded.length };
+}
+
+export function parseQrFrame(text: string): ParsedQrFrame | null {
+  return parseTextQrFrame(text, QR_FRAME_PREFIX);
+}
+
+export function buildSignalQrFrames(
+  signal: string,
+  maxChunkChars = 140
+): { frames: string[]; sessionId: string } {
+  return buildTextQrFrames(signal, SIGNAL_FRAME_PREFIX, maxChunkChars);
+}
+
+export function parseSignalQrFrame(text: string): ParsedQrFrame | null {
+  return parseTextQrFrame(text, SIGNAL_FRAME_PREFIX);
 }
 
 /** Export datasets as a portable JSON bundle file (for AirDrop / WeChat / backup). */
@@ -353,18 +378,20 @@ function stripSdpForDataChannel(sdp: string): string {
   ];
   const lines = sdp.split(/\r?\n/).filter((l) => l.length > 0);
   const kept: string[] = [];
-  let candidateCount = 0;
+  const ipv4Candidates: string[] = [];
+  const otherCandidates: string[] = [];
   for (const line of lines) {
     if (line.startsWith('a=candidate:')) {
-      // Keep up to 6 UDP host/srflx candidates (prefer local LAN connectivity)
       const lower = line.toLowerCase();
-      if (
-        candidateCount < 6 &&
-        lower.includes(' udp ') &&
-        (lower.includes(' typ host') || lower.includes(' typ srflx'))
-      ) {
-        kept.push(line);
-        candidateCount += 1;
+      if (lower.includes(' udp ') && (lower.includes(' typ host') || lower.includes(' typ srflx'))) {
+        // Prioritize IPv4 / mDNS .local candidates over verbose IPv6 entries
+        const parts = line.split(/\s+/);
+        const addr = parts[4] ?? '';
+        if (addr.includes(':')) {
+          otherCandidates.push(line);
+        } else {
+          ipv4Candidates.push(line);
+        }
       }
       continue;
     }
@@ -372,6 +399,8 @@ function stripSdpForDataChannel(sdp: string): string {
       kept.push(line);
     }
   }
+  const chosen = [...ipv4Candidates, ...otherCandidates].slice(0, 4);
+  kept.push(...chosen);
   return `${kept.join('\r\n')}\r\n`;
 }
 

@@ -19,9 +19,11 @@ import { downloadTextFile } from '../utils/csvParser';
 import {
   buildDatasetsBundleJson,
   buildQrFrames,
+  buildSignalQrFrames,
   decodeDatasetsFromCompressed,
   packWebRtcSignal,
   parseQrFrame,
+  parseSignalQrFrame,
   unpackWebRtcSignal,
   validateIncomingDatasets,
   waitForIceGatheringComplete,
@@ -93,6 +95,16 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
   const [p2pDoneCount, setP2pDoneCount] = useState(0);
   const [p2pDoneNames, setP2pDoneNames] = useState<string[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [p2pFrameIdx, setP2pFrameIdx] = useState(0);
+  const [p2pPlaying, setP2pPlaying] = useState(true);
+  const p2pSignalRxRef = useRef<{
+    sessionId: string;
+    total: number;
+    chunks: Map<number, string>;
+  } | null>(null);
+  const [p2pSigRxCount, setP2pSigRxCount] = useState(0);
+  const [p2pSigRxTotal, setP2pSigRxTotal] = useState(0);
+  const [p2pSigRxSet, setP2pSigRxSet] = useState<number[]>([]);
 
   const cleanupPeer = useCallback(() => {
     if (dcRef.current) {
@@ -129,6 +141,13 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
     setRxCompleted(null);
   }, []);
 
+  const resetP2pSignalRx = useCallback(() => {
+    p2pSignalRxRef.current = null;
+    setP2pSigRxCount(0);
+    setP2pSigRxTotal(0);
+    setP2pSigRxSet([]);
+  }, []);
+
   const resetP2p = useCallback(() => {
     cleanupPeer();
     setP2pStatus('idle');
@@ -139,7 +158,10 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
     setP2pProgress({ done: 0, total: 0 });
     setP2pDoneCount(0);
     setP2pDoneNames([]);
-  }, [cleanupPeer]);
+    setP2pFrameIdx(0);
+    setP2pPlaying(true);
+    resetP2pSignalRx();
+  }, [cleanupPeer, resetP2pSignalRx]);
 
   const wasOpenRef = useRef(false);
 
@@ -197,11 +219,39 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
       return null;
     }
     try {
-      return buildQrFrames(selectedDatasets, 360);
+      return buildQrFrames(selectedDatasets, 260);
     } catch {
       return null;
     }
   }, [open, mode, role, selectedDatasets]);
+
+  // Build low-density multi-frame QR codes for WebRTC Offer / Answer
+  const p2pSignalFrames = useMemo(() => {
+    if (!open || mode !== 'p2p' || !localSignal) return null;
+    return buildSignalQrFrames(localSignal, 140);
+  }, [open, mode, localSignal]);
+
+  useEffect(() => {
+    setP2pFrameIdx(0);
+    setP2pPlaying(true);
+  }, [p2pSignalFrames?.sessionId]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      mode !== 'p2p' ||
+      !p2pPlaying ||
+      !p2pSignalFrames ||
+      p2pSignalFrames.frames.length <= 1 ||
+      (p2pStatus !== 'waiting_answer' && p2pStatus !== 'showing_answer')
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setP2pFrameIdx((idx) => (idx + 1) % p2pSignalFrames.frames.length);
+    }, 340);
+    return () => window.clearInterval(timer);
+  }, [open, mode, p2pPlaying, p2pSignalFrames, p2pStatus]);
 
   useEffect(() => {
     setFrameIdx(0);
@@ -525,14 +575,130 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
 
   const handleP2pQrScan = useCallback(
     (value: string) => {
-      if (role === 'send' && p2pStatus === 'waiting_answer') {
-        void handleApplyP2pAnswer(value);
-      } else if (role === 'receive') {
-        void handleApplyP2pOffer(value);
+      const dispatch = (fullSignal: string) => {
+        resetP2pSignalRx();
+        if (role === 'send' && p2pStatus === 'waiting_answer') {
+          void handleApplyP2pAnswer(fullSignal);
+        } else if (role === 'receive') {
+          void handleApplyP2pOffer(fullSignal);
+        }
+      };
+
+      const frame = parseSignalQrFrame(value);
+      if (!frame) {
+        // Fallback: single complete KSO|... or KSA|... QR code
+        if (value.startsWith('KSO|') || value.startsWith('KSA|')) {
+          dispatch(value);
+        }
+        return;
+      }
+
+      let sess = p2pSignalRxRef.current;
+      if (!sess || sess.sessionId !== frame.sessionId || sess.total !== frame.total) {
+        sess = {
+          sessionId: frame.sessionId,
+          total: frame.total,
+          chunks: new Map<number, string>(),
+        };
+        p2pSignalRxRef.current = sess;
+      }
+      if (sess.chunks.has(frame.index)) return;
+      sess.chunks.set(frame.index, frame.chunk);
+      const count = sess.chunks.size;
+      setP2pSigRxCount(count);
+      setP2pSigRxTotal(sess.total);
+      setP2pSigRxSet(Array.from(sess.chunks.keys()));
+
+      if (count === sess.total) {
+        const ordered: string[] = [];
+        for (let i = 0; i < sess.total; i += 1) {
+          const c = sess.chunks.get(i);
+          if (!c) return;
+          ordered.push(c);
+        }
+        dispatch(ordered.join(''));
       }
     },
-    [role, p2pStatus, handleApplyP2pAnswer, handleApplyP2pOffer]
+    [role, p2pStatus, handleApplyP2pAnswer, handleApplyP2pOffer, resetP2pSignalRx]
   );
+
+  const renderP2pSignalQrBlock = (qrSize: number) => {
+    const frames = p2pSignalFrames?.frames ?? [];
+    if (frames.length === 0) return null;
+    const safeIdx = p2pFrameIdx % frames.length;
+    return (
+      <div className="flex flex-col items-center gap-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+          <QrCanvas value={frames[safeIdx]} size={qrSize} errorCorrectionLevel="L" />
+        </div>
+        {frames.length > 1 && (
+          <div className="flex items-center justify-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setP2pPlaying(false);
+                setP2pFrameIdx((i) => (i - 1 + frames.length) % frames.length);
+              }}
+              aria-label="上一帧"
+              className="rounded border border-slate-300 p-1 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setP2pPlaying((p) => !p)}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-0.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {p2pPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              {p2pPlaying ? '暂停' : '播放'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setP2pPlaying(false);
+                setP2pFrameIdx((i) => (i + 1) % frames.length);
+              }}
+              aria-label="下一帧"
+              className="rounded border border-slate-300 p-1 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+            <span className="font-mono text-slate-600 tabular-nums dark:text-slate-300">
+              第 {safeIdx + 1} / {frames.length} 帧
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderP2pScanProgress = () => {
+    if (p2pSigRxTotal <= 0) return null;
+    return (
+      <div className="mt-2 w-full max-w-[260px]">
+        <div className="mb-1 flex items-center justify-between text-[11px]">
+          <span className="text-slate-600 dark:text-slate-300">
+            正在读取二维码：{p2pSigRxCount} / {p2pSigRxTotal} 帧
+          </span>
+          <span className="font-mono text-slate-500 tabular-nums">
+            {Math.round((p2pSigRxCount / p2pSigRxTotal) * 100)}%
+          </span>
+        </div>
+        <div className="flex flex-wrap justify-center gap-1">
+          {Array.from({ length: p2pSigRxTotal }, (_, i) => (
+            <span
+              key={i}
+              className={`h-1.5 flex-1 rounded-xs transition-colors ${
+                p2pSigRxSet.includes(i)
+                  ? 'bg-emerald-500'
+                  : 'bg-slate-200 dark:bg-slate-700'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   if (!open) return null;
 
@@ -914,11 +1080,9 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                 <div className="space-y-4">
                   <div className="flex flex-col items-center gap-2">
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                      第 1 步：请用手机「接收（手机）」扫码或粘贴此连接码
+                      第 1 步：请用手机「接收（手机）」扫码（多帧自动切换，对准约 1-2 秒）或复制连接码
                     </span>
-                    <div className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
-                      <QrCanvas value={localSignal} size={200} errorCorrectionLevel="L" />
-                    </div>
+                    {renderP2pSignalQrBlock(220)}
                     <button
                       type="button"
                       onClick={() => void handleCopy(localSignal, 'offer')}
@@ -936,7 +1100,10 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setShowP2pScanner((s) => !s)}
+                        onClick={() => {
+                          resetP2pSignalRx();
+                          setShowP2pScanner((s) => !s);
+                        }}
                         className="inline-flex items-center gap-1 text-red-600 hover:underline dark:text-red-400"
                       >
                         <Camera className="h-3.5 w-3.5" />
@@ -944,8 +1111,9 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                       </button>
                     </div>
                     {showP2pScanner && (
-                      <div className="mb-3 flex justify-center">
+                      <div className="mb-3 flex flex-col items-center">
                         <QrScanner active={showP2pScanner} onScan={handleP2pQrScan} />
+                        {renderP2pScanProgress()}
                       </div>
                     )}
                     <div className="flex gap-2">
@@ -1048,14 +1216,20 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
                   <div className="flex flex-col items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowP2pScanner((s) => !s)}
+                      onClick={() => {
+                        resetP2pSignalRx();
+                        setShowP2pScanner((s) => !s);
+                      }}
                       className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
                     >
                       <Camera className="h-4 w-4" />
                       {showP2pScanner ? '关闭摄像头' : '扫描电脑连接二维码'}
                     </button>
                     {showP2pScanner && (
-                      <QrScanner active={showP2pScanner} onScan={handleP2pQrScan} />
+                      <div className="flex flex-col items-center">
+                        <QrScanner active={showP2pScanner} onScan={handleP2pQrScan} />
+                        {renderP2pScanProgress()}
+                      </div>
                     )}
                   </div>
 
@@ -1093,11 +1267,9 @@ export const LanSyncModal: React.FC<LanSyncModalProps> = ({
               {p2pStatus === 'showing_answer' && localSignal && (
                 <div className="flex flex-col items-center gap-2.5">
                   <span className="text-center text-xs font-medium text-slate-700 dark:text-slate-200">
-                    请让电脑端扫描下方回执二维码，或复制发送回执码到电脑
+                    请让电脑端扫描下方回执二维码（多帧自动切换），或复制回执码发送至电脑
                   </span>
-                  <div className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
-                    <QrCanvas value={localSignal} size={212} errorCorrectionLevel="L" />
-                  </div>
+                  {renderP2pSignalQrBlock(228)}
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
