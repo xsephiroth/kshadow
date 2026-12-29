@@ -11,11 +11,13 @@ import {
 } from './types/trading';
 import { generateSimulatedDataset } from './utils/dataGenerator';
 import {
+  loadActiveDatasetId,
   loadCustomDatasets,
   loadIndicatorSettings,
   loadSessionHistory,
   loadTheme,
   loadTrainingConfig,
+  saveActiveDatasetId,
   saveCustomDatasets,
   saveIndicatorSettings,
   saveSessionHistory,
@@ -42,13 +44,34 @@ export default function App() {
   const [history, setHistory] = useState<SessionHistoryRecord[]>(() =>
     loadSessionHistory()
   );
-  const [activeDataset, setActiveDataset] = useState<StockDataset>(() =>
-    generateSimulatedDataset(240)
-  );
-  const [sessionOptions, setSessionOptions] = useState<CustomSessionOptions | null>(null);
+  const [activeDataset, setActiveDataset] = useState<StockDataset>(() => {
+    const savedId = loadActiveDatasetId();
+    if (savedId) {
+      const matched = customDatasets.find((d) => d.id === savedId);
+      if (matched) return matched;
+    }
+    const totalNeeded = Math.max(
+      200,
+      trainingConfig.warmupDays + trainingConfig.roundLength + 60
+    );
+    return generateSimulatedDataset(totalNeeded, trainingConfig.priceLimitPct);
+  });
+  const [sessionOptions, setSessionOptions] = useState<CustomSessionOptions | null>(() => {
+    const savedId = loadActiveDatasetId();
+    if (savedId) {
+      const matched = customDatasets.find((d) => d.id === savedId);
+      if (matched) return matched.lastOptions ?? null;
+    }
+    return null;
+  });
   const [roundKey, setRoundKey] = useState(1);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'indicators' | 'training'>('indicators');
+
+  // Persist active imported dataset selection; clear when using simulated data or after deletion fallback
+  useEffect(() => {
+    saveActiveDatasetId(activeDataset.source === 'imported' ? activeDataset.id : null);
+  }, [activeDataset.id, activeDataset.source]);
 
   // Sync theme class on <html>
   useEffect(() => {
@@ -132,12 +155,21 @@ export default function App() {
         return next;
       });
       if (activeDataset.id === id) {
-        setActiveDataset(generateSimulatedDataset(240));
+        const totalNeeded = Math.max(
+          200,
+          trainingConfig.warmupDays + trainingConfig.roundLength + 60
+        );
+        setActiveDataset(generateSimulatedDataset(totalNeeded, trainingConfig.priceLimitPct));
         setSessionOptions(null);
         setRoundKey((k) => k + 1);
       }
     },
-    [activeDataset.id]
+    [
+      activeDataset.id,
+      trainingConfig.warmupDays,
+      trainingConfig.roundLength,
+      trainingConfig.priceLimitPct,
+    ]
   );
 
   const handleStartWithDataset = useCallback(

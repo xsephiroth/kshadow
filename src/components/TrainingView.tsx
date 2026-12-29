@@ -322,14 +322,78 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   );
 
   const finalizeRound = useCallback(
-    (finalPts: EquityPoint[], finalTrades: TradeRecord[], endBarIdx: number) => {
+    (
+      rawPts: EquityPoint[],
+      rawTrades: TradeRecord[],
+      endBarIdx: number,
+      endCash: number,
+      endShares: number,
+      endAvgCost: number | null
+    ) => {
+      let finalCash = endCash;
+      let finalShares = endShares;
+      let finalAvgCost = endAvgCost;
+      let finalTrades = rawTrades;
+      let finalPts = rawPts;
+
+      const endBar = dataset.bars[endBarIdx];
+      if (finalShares > 0 && endBar) {
+        const amount = finalShares * endBar.close;
+        const fee = calcFee(amount, 'sell');
+        const netProceeds = amount - fee;
+        const costBasis = (finalAvgCost ?? endBar.close) * finalShares;
+        const realizedPnl = netProceeds - costBasis;
+        const returnPct = costBasis > 0 ? (realizedPnl / costBasis) * 100 : 0;
+
+        const autoSellTrade: TradeRecord = {
+          id: `t-auto-${Date.now()}-${rawTrades.length}`,
+          barIndex: endBarIdx,
+          date: endBar.date,
+          side: 'sell',
+          price: endBar.close,
+          shares: finalShares,
+          amount,
+          fee,
+          realizedPnl,
+          returnPct,
+          reason: '结算清仓',
+        };
+
+        const liquidatedShares = finalShares;
+        finalCash = endCash + netProceeds;
+        finalShares = 0;
+        finalAvgCost = null;
+        finalTrades = [...rawTrades, autoSellTrade];
+
+        const benchEq = trainingConfig.initialCapital * (endBar.close / startBaseClose);
+        const settledPoint: EquityPoint = {
+          barIndex: endBarIdx,
+          date: endBar.date,
+          totalEquity: finalCash,
+          benchmarkEquity: benchEq,
+          positionPct: 0,
+        };
+        finalPts = rawPts.some((p) => p.barIndex === endBarIdx)
+          ? rawPts.map((p) => (p.barIndex === endBarIdx ? settledPoint : p))
+          : [...rawPts, settledPoint];
+
+        setCash(finalCash);
+        setShares(0);
+        setAvgCost(null);
+        setTrades(finalTrades);
+        setEquityPoints(finalPts);
+        setStatusMessage(
+          `本局已结束，已按收盘价 ${formatPrice(endBar.close)} 自动清仓 ${formatShares(liquidatedShares)} 股（盈亏 ${formatSignedCurrency(realizedPnl)} / ${formatSignedPct(returnPct)}，手续费 ${formatCurrency(fee)}）`
+        );
+        setStatusTone('sell');
+      }
+
       setIsFinished(true);
       setShowReviewPanel(true);
       const metrics = computeMetrics(finalPts, finalTrades);
       if (!savedHistoryFlag) {
         setSavedHistoryFlag(true);
         const startBar = dataset.bars[bounds.startIdx];
-        const endBar = dataset.bars[endBarIdx];
         onRecordCompleted({
           id: `hist-${Date.now()}`,
           completedAt: new Date().toISOString(),
@@ -345,9 +409,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       }
     },
     [
+      calcFee,
       computeMetrics,
       dataset,
       bounds.startIdx,
+      startBaseClose,
       trainingConfig.initialCapital,
       onRecordCompleted,
       savedHistoryFlag,
@@ -359,6 +425,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     (
       nextCash: number,
       nextShares: number,
+      nextAvgCost: number | null,
       nextTrades: TradeRecord[],
       feedback: string,
       tone: 'neutral' | 'buy' | 'sell' | 'warn'
@@ -388,7 +455,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       setStatusTone(tone);
 
       if (isLastReached) {
-        finalizeRound(updatedPts, nextTrades, currentIdx);
+        finalizeRound(updatedPts, nextTrades, currentIdx, nextCash, nextShares, nextAvgCost);
       } else {
         setCurrentIdx(nextIdx);
       }
@@ -450,6 +517,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     stepForward(
       nextCash,
       nextShares,
+      nextAvgCost,
       nextTrades,
       `已于 ${dayLabel} 以 ${formatPrice(currentBar.close)} 买入 ${formatShares(estimatedBuyShares)} 股（手续费 ${formatCurrency(fee)}），已跳转下一日`,
       'buy'
@@ -523,6 +591,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     stepForward(
       nextCash,
       nextShares,
+      nextAvgCost,
       nextTrades,
       `已于 ${dayLabel} 以 ${formatPrice(currentBar.close)} 卖出 ${formatShares(estimatedSellShares)} 股（盈亏 ${formatSignedCurrency(realizedPnl)} / ${formatSignedPct(returnPct)}），已跳转下一日`,
       'sell'
@@ -550,7 +619,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     const dayLabel = trainingConfig.blindMode
       ? `第 ${currentIdx - bounds.startIdx + 1} 日`
       : currentBar.date;
-    stepForward(cash, shares, trades, `${dayLabel} 未操作，已进入下一交易日`, 'neutral');
+    stepForward(cash, shares, avgCost, trades, `${dayLabel} 未操作，已进入下一交易日`, 'neutral');
   }, [
     isFinished,
     currentBar,
@@ -559,13 +628,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     bounds.startIdx,
     cash,
     shares,
+    avgCost,
     trades,
     stepForward,
   ]);
 
   const handleFinishEarly = () => {
     if (isFinished) return;
-    finalizeRound(equityPoints, trades, currentIdx);
+    finalizeRound(equityPoints, trades, currentIdx, cash, shares, avgCost);
   };
 
   // Keyboard shortcuts

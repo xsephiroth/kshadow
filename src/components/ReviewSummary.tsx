@@ -172,13 +172,13 @@ export const ReviewSummary: React.FC<ReviewSummaryProps> = ({
                   >
                     <td className="px-3 py-2 font-mono tabular-nums">{t.date}</td>
                     <td
-                      className={`px-3 py-2 font-medium ${
+                      className={`px-3 py-2 font-medium whitespace-nowrap ${
                         t.side === 'buy'
                           ? 'text-red-600 dark:text-red-400'
                           : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
-                      {t.side === 'buy' ? '买入' : '卖出'}
+                      {t.side === 'buy' ? '买入' : t.reason ? `卖出(${t.reason})` : '卖出'}
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums">
                       {formatPrice(t.price)}

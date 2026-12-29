@@ -12,6 +12,7 @@ const KEYS = {
   SESSION_HISTORY: 'ashare_trainer_history_v1',
   THEME: 'ashare_trainer_theme_v1',
   VISIBLE_COUNT: 'ashare_trainer_visible_count_v1',
+  ACTIVE_DATASET_ID: 'ashare_trainer_active_dataset_id_v1',
 };
 
 export const DEFAULT_INDICATOR_SETTINGS: IndicatorSettings = {
@@ -144,6 +145,27 @@ export function saveVisibleCount(count: number): void {
   try {
     const clamped = Math.max(12, Math.min(300, Math.round(count)));
     localStorage.setItem(KEYS.VISIBLE_COUNT, String(clamped));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadActiveDatasetId(): string | null {
+  try {
+    const id = localStorage.getItem(KEYS.ACTIVE_DATASET_ID);
+    return id && id.trim() ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveDatasetId(id: string | null): void {
+  try {
+    if (id && id.trim()) {
+      localStorage.setItem(KEYS.ACTIVE_DATASET_ID, id);
+    } else {
+      localStorage.removeItem(KEYS.ACTIVE_DATASET_ID);
+    }
   } catch {
     // ignore
   }
