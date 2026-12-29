@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Calendar, Download, Play, Trash2, Upload } from 'lucide-react';
+import { Calendar, Download, Play, QrCode, Trash2, Upload } from 'lucide-react';
 import { CustomSessionOptions, StockDataset } from '../types/trading';
 import {
   buildBarsFromTable,
@@ -12,12 +12,15 @@ import {
   parseRawMarketData,
 } from '../utils/csvParser';
 import { inferPriceLimitPct } from '../utils/format';
+import { tryParseDatasetsBundle } from '../utils/datasetSync';
+import { LanSyncModal } from './LanSyncModal';
 
 interface DataManagerViewProps {
   datasets: StockDataset[];
   activeDatasetId: string;
   defaultRoundLength: number;
   onImportDataset: (dataset: StockDataset) => void;
+  onImportDatasetsBatch: (datasets: StockDataset[]) => void;
   onDeleteDataset: (id: string) => void;
   onStartWithDataset: (
     dataset: StockDataset,
@@ -42,6 +45,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
   activeDatasetId,
   defaultRoundLength,
   onImportDataset,
+  onImportDatasetsBatch,
   onDeleteDataset,
   onStartWithDataset,
   onStartNewSimulated,
@@ -55,6 +59,7 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
 
   // Per-dataset inline launch config state
   const [configOpenId, setConfigOpenId] = useState<string | null>(null);
@@ -127,6 +132,19 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
           setRawText(previewText);
           applyParsedResult(result, file.name);
         } else {
+          if (/\.json$/i.test(file.name)) {
+            const bundle = tryParseDatasetsBundle(decoded.text);
+            if (bundle && bundle.length > 0) {
+              onImportDatasetsBatch(bundle);
+              setParsed(null);
+              setMapping(null);
+              setRawText('');
+              setSuccessMsg(
+                `已从数据包导入 ${bundle.length} 组数据源：${bundle.map((d) => d.name).join('、')}。`
+              );
+              return;
+            }
+          }
           setRawText(decoded.text.slice(0, 80000));
           handleParseText(decoded.text, file.name);
         }
@@ -199,7 +217,14 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
             导入自定义 A 股日 K 线 TXT / CSV 文件，或使用随机模拟行情进行复盘训练
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => setSyncOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            跨设备同步
+          </button>
           <button
             onClick={handleDownloadSample}
             className="inline-flex items-center gap-1.5 rounded border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -666,10 +691,26 @@ export const DataManagerView: React.FC<DataManagerViewProps> = ({
           )}
 
           <div className="pt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            数据格式说明：导入数据仅保存在浏览器本地（localStorage），不会上传至任何服务器。目前已测试支持同花顺 PC 版与同花顺远航版导出的 TXT / CSV 文件。
+            数据格式说明：导入数据仅保存在浏览器本地（localStorage），不会上传至任何服务器；跨设备同步通过二维码或局域网 P2P 直连完成，数据不经任何中转。目前已测试支持同花顺 PC 版与同花顺远航版导出的 TXT / CSV 文件。
           </div>
         </section>
       </div>
+
+      <LanSyncModal
+        open={syncOpen}
+        datasets={datasets}
+        activeDatasetId={activeDatasetId}
+        onImportDatasets={(incoming) => {
+          onImportDatasetsBatch(incoming);
+          setSuccessMsg(
+            `已通过跨设备同步导入 ${incoming.length} 组数据源：${incoming
+              .map((d) => d.name)
+              .join('、')}。`
+          );
+          setErrorMsg(null);
+        }}
+        onClose={() => setSyncOpen(false)}
+      />
     </div>
   );
 };

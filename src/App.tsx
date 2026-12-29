@@ -152,6 +152,22 @@ export default function App() {
     });
   }, []);
 
+  const handleImportDatasetsBatch = useCallback((incoming: StockDataset[]) => {
+    if (incoming.length === 0) return;
+    setCustomDatasets((prev) => {
+      const byId = new Map<string, StockDataset>();
+      for (const item of incoming) {
+        byId.set(item.id, item);
+      }
+      const updatedExisting = prev.map((existing) => byId.get(existing.id) ?? existing);
+      const existingIds = new Set(prev.map((d) => d.id));
+      const brandNew = incoming.filter((item) => !existingIds.has(item.id));
+      const next = [...brandNew, ...updatedExisting];
+      saveCustomDatasets(next);
+      return next;
+    });
+  }, []);
+
   const handleDeleteDataset = useCallback(
     (id: string) => {
       setCustomDatasets((prev) => {
@@ -345,6 +361,7 @@ export default function App() {
             activeDatasetId={activeDataset.id}
             defaultRoundLength={trainingConfig.roundLength}
             onImportDataset={handleImportDataset}
+            onImportDatasetsBatch={handleImportDatasetsBatch}
             onDeleteDataset={handleDeleteDataset}
             onStartWithDataset={handleStartWithDataset}
             onStartNewSimulated={handleStartNewSimulated}
