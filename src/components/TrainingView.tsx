@@ -890,6 +890,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               focusBarIndex={focusBarIndex}
               onFocusHandled={() => setFocusBarIndex(null)}
               priceLimitPct={effectiveLimitPct}
+              resetKey={`${dataset.id}-${roundKey}-${bounds.startIdx}`}
             />
           </div>
 

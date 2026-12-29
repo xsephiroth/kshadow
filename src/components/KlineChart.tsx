@@ -28,6 +28,7 @@ interface KlineChartProps {
   focusBarIndex?: number | null;
   onFocusHandled?: () => void;
   priceLimitPct?: number;
+  resetKey?: string | number;
 }
 
 interface PaneRect {
@@ -60,6 +61,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   focusBarIndex = null,
   onFocusHandled,
   priceLimitPct = 10,
+  resetKey,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -106,6 +108,25 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   });
   const hideTimerRef = useRef<number | null>(null);
   const prevLenRef = useRef(bars.length);
+
+  // Reset viewport back to the latest starting bar when a new round/dataset begins
+  useEffect(() => {
+    if (resetKey === undefined) return;
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    dragState.current.active = false;
+    touchState.current.active = false;
+    pinchState.current.active = false;
+    setRightOffset(0);
+    setHoverIdx(null);
+    setHoverY(null);
+    setCrosshairMode(false);
+    setIsDraggingPan(false);
+    prevLenRef.current = bars.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
 
   // When a new day arrives during training, snap back to latest bar if user wasn't far away
   useEffect(() => {
