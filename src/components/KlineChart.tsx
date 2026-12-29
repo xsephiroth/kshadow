@@ -553,16 +553,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       }
     }
 
-    // Training start marker placed directly under the first training K-line (no obstructing vertical line)
+    // Training start marker pinned to the bottom strip of the main K-line pane (never overlaps candles)
     if (trainingStartIndex >= view.startIdx && trainingStartIndex <= view.endIdx) {
-      const startBar = bars[trainingStartIndex];
       const sx = xAt(trainingStartIndex);
-      const startLowY = yPrice(startBar.low);
-      const buyCount = (tradesByBar.get(trainingStartIndex) ?? []).filter(
-        (t) => t.side === 'buy'
-      ).length;
-      const baseTipY =
-        buyCount > 0 ? startLowY + 13 + (buyCount - 1) * 15 + 19 : startLowY + 5;
 
       ctx.save();
       const labelText = '起点';
@@ -570,10 +563,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const pillW = Math.max(30, ctx.measureText(labelText).width + 10);
       const pillH = 15;
       const pillX = Math.max(LEFT_PAD, Math.min(LEFT_PAD + plotW - pillW, sx - pillW / 2));
-      const pillY = Math.min(
-        mainPane.bottom - pillH - 2,
-        Math.max(mainPane.top + mainTopPad + 8, baseTipY + 4)
-      );
+      const pillY = mainPane.bottom - pillH - 2;
       const pointerX = Math.max(pillX + 4, Math.min(pillX + pillW - 4, Math.round(sx) + 0.5));
       const radius = 3;
 
