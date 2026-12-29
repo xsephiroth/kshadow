@@ -78,7 +78,7 @@
                 "name": "导入的历史数据会上传到服务器吗？",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "不会。所有导入数据、指标参数、缩放比例和历史战绩都只保存在你当前浏览器的本地存储（localStorage）中。"
+                  "text": "不会。所有导入数据、指标参数、缩放比例和历史战绩都只保存在你当前浏览器的本地存储（localStorage）中；跨设备同步也仅通过二维码或局域网 P2P 在发送端与接收端之间直传，不经过任何云端服务器。"
                 }
               },
               {
@@ -110,7 +110,7 @@
                 "name": "换电脑或清理浏览器缓存后数据还在吗？",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "因为是纯本地存储，清理缓存或更换设备不会自动同步，重要复盘成交记录可在结算页导出 CSV 留存。"
+                  "text": "因为是纯本地存储，清理缓存或更换设备不会自动同步。如需迁移已导入的数据源，可在「数据 → 跨设备同步」中使用扫码直传、局域网直连或导出 .json 数据包备份；重要复盘成交记录可在结算页导出 CSV 留存。"
                 }
               }
             ]
@@ -564,6 +564,66 @@
         </ol>
       </section>
 
+      <section id="sync">
+        <h2>跨设备同步数据源</h2>
+        <p>
+          已在某台设备导入好的自定义行情，可通过「数据 → <strong>跨设备同步</strong>」直接发送到另一台设备，无需注册账号，也不经过任何云端服务器。
+        </p>
+        <div class="note-box">
+          <div><strong>角色说明：</strong><strong>发送端</strong>与<strong>接收端</strong>不限设备类型（电脑、平板、手机任意组合）。</div>
+          <div><strong>环境提示：</strong>调用摄像头扫码需在 <code>HTTPS</code> 环境下访问；如设备无摄像头或浏览器未授权，也可使用复制/粘贴连接码或 <code>.json</code> 数据包完成传输。</div>
+        </div>
+
+        <div class="export-card">
+          <h3>方式一：扫码直传（推荐）</h3>
+          <p>免配对、免同一局域网、兼容离线与桌面端安装（PWA），无需在发送端回扫。</p>
+          <ol>
+            <li><strong>发送端：</strong>打开「数据 → 跨设备同步」，切换到 <strong>「扫码直传（推荐）」</strong> 和 <strong>「发送端」</strong>，勾选需要传输的数据源，界面会自动生成静态或动态多帧二维码（支持暂停、上下帧切换与快/中/慢三档速度）。</li>
+            <li><strong>接收端：</strong>打开「数据 → 跨设备同步」，切换到 <strong>「接收端」</strong> 并允许使用摄像头，对准发送端屏幕上的二维码等待进度条走满，收齐后将自动解压校验并保存到本地。</li>
+          </ol>
+        </div>
+
+        <div class="export-card">
+          <h3>方式二：局域网直连（WebRTC P2P）</h3>
+          <p>基于 WebRTC DataChannel 在同一 Wi-Fi 下点对点直传，适合一次批量同步多组大数据源。握手信息已拆分为低密度多帧二维码，扫码更快更稳。</p>
+          <ol>
+            <li><strong>发送端生成连接码：</strong>切换到 <strong>「局域网直连 → 发送端」</strong>，勾选数据源后点击 <strong>「生成局域网连接码」</strong>，展示多帧连接二维码（同时支持复制 <code>KSO|...</code> 文本）。</li>
+            <li><strong>接收端生成回执码：</strong>切换到 <strong>「局域网直连 → 接收端」</strong>，扫码（或粘贴连接码）后自动生成多帧回执二维码（同时支持复制 <code>KSA|...</code> 文本）。</li>
+            <li><strong>发送端确认直连：</strong>在发送端扫码（或粘贴回执码）并建立连接，通道打开后将自动传输全部所选数据源，接收端完成后会回传确认提示。</li>
+          </ol>
+        </div>
+
+        <div class="export-card">
+          <h3>方式三：数据包文件（.json）</h3>
+          <p>在跨设备同步弹窗底部点击 <strong>「导出数据包 (.json)」</strong>，通过微信、隔空投送、邮件或 U 盘传到接收端，再在接收端「数据」页的上传区直接选择该 <code>.json</code> 文件即可批量导入（同 ID 数据源会自动更新去重）。</p>
+        </div>
+      </section>
+
+      <section id="install">
+        <h2>安装到手机或电脑桌面（全屏 App 模式）</h2>
+        <p>
+          本工具支持 <strong>PWA（渐进式 Web 应用）</strong>，安装到桌面后可像独立 App 一样以<strong>无地址栏全屏模式</strong>启动，并支持离线缓存与自动更新。
+        </p>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <h3>安卓手机（Chrome / Edge）</h3>
+            <p>打开本网站后，直接点击顶栏的<strong>「安装」</strong>按钮；或点击浏览器右上角菜单 <code>⋮</code>，选择<strong>「安装应用」/「添加到主屏幕」</strong>。</p>
+          </div>
+          <div class="rule-item">
+            <h3>iPhone / iPad（Safari）</h3>
+            <p>请使用系统 <strong>Safari</strong> 打开（勿用微信等内置浏览器），点击底部<strong>分享按钮</strong>，选择<strong>「添加到主屏幕」</strong>并点击「添加」。</p>
+          </div>
+          <div class="rule-item">
+            <h3>电脑桌面（Chrome / Edge）</h3>
+            <p>点击顶栏的<strong>「安装」</strong>按钮，或点击浏览器地址栏右侧的<strong>安装图标</strong>，安装后将以独立窗口打开，免去标签页与地址栏占用。</p>
+          </div>
+          <div class="rule-item">
+            <h3>注意事项</h3>
+            <p>若此前添加的旧快捷方式仍显示地址栏，请<strong>删除旧图标后重新添加</strong>；iOS 主屏幕应用与 Safari 浏览器本地存储互相独立，可通过「跨设备同步」迁移数据。</p>
+          </div>
+        </div>
+      </section>
+
       <section id="rules">
         <h2>A 股交易与涨跌停规则</h2>
         <div class="rules-grid">
@@ -593,7 +653,7 @@
         <div class="faq-list">
           <div class="faq-item">
             <h3>导入的历史数据会上传到服务器吗？</h3>
-            <p>不会。所有导入数据、指标参数、缩放比例和历史战绩都只保存在你当前浏览器的本地存储（localStorage）中。</p>
+            <p>不会。所有导入数据、指标参数、缩放比例和历史战绩都只保存在你当前浏览器的本地存储（localStorage）中；跨设备同步也仅通过二维码或局域网 P2P 在发送端与接收端之间直传，不经过任何云端服务器。</p>
           </div>
           <div class="faq-item">
             <h3>为什么某天点买入或卖出提示涨跌停无法成交？</h3>
@@ -609,7 +669,7 @@
           </div>
           <div class="faq-item">
             <h3>换电脑或清理浏览器缓存后数据还在吗？</h3>
-            <p>因为是纯本地存储，清理缓存或更换设备不会自动同步，重要复盘成交记录可在结算页导出 CSV 留存。</p>
+            <p>因为是纯本地存储，清理缓存或更换设备不会自动同步。如需迁移已导入的数据源，可在「数据 → 跨设备同步」中使用扫码直传、局域网直连或导出 <code>.json</code> 数据包备份；重要复盘成交记录可在结算页导出 CSV 留存。</p>
           </div>
         </div>
       </section>
