@@ -698,7 +698,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const effectiveBlind = trainingConfig.blindMode && !isFinished;
 
   return (
-    <div className="flex h-[calc(100dvh-89px)] min-h-[480px] w-full flex-col overflow-hidden md:h-[calc(100dvh-52px)] md:min-h-[600px]">
+    <div className="flex min-h-[calc(100dvh-89px)] w-full flex-col lg:h-[calc(100dvh-52px)] lg:min-h-[600px] lg:overflow-hidden">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Left: Symbol & Progress */}
@@ -871,10 +871,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       </div>
 
       {/* Main Split Workspace */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
         {/* Left: Chart + Decision Dock */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1">
+        <div className="flex min-w-0 flex-col lg:flex-1 lg:overflow-hidden">
+          <div className="h-[54dvh] min-h-[340px] max-h-[540px] w-full shrink-0 lg:h-auto lg:max-h-none lg:min-h-0 lg:flex-1">
             <KlineChart
               bars={visibleBars}
               indicators={calculatedIndicators}
@@ -1019,8 +1019,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           )}
         </div>
 
-        {/* Right Panel: Day Quote, Account & Trade Log */}
-        <aside className="hidden w-[290px] shrink-0 flex-col border-l border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-[#0d1117]">
+        {/* Right Panel (below decision dock on mobile/tablet, right sidebar on desktop): Day Quote, Account & Trade Log */}
+        <aside className="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[290px] lg:border-t-0 lg:border-l dark:border-slate-800 dark:bg-[#0d1117]">
           {/* Current Bar Quote */}
           <div className="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
             <div className="flex items-baseline justify-between">
@@ -1138,7 +1138,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                 本局交易记录 ({trades.length})
               </h3>
             </div>
-            <div className="flex-1 overflow-y-auto px-4 pb-3">
+            <div className="max-h-[360px] flex-1 overflow-y-auto px-4 pb-3 lg:max-h-none">
               {trades.length === 0 ? (
                 <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
                   暂无成交记录
@@ -1159,7 +1159,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                               : 'text-emerald-600 dark:text-emerald-400'
                           }`}
                         >
-                          {t.side === 'buy' ? '买入' : '卖出'} · {formatPrice(t.price)}
+                          {t.side === 'buy' ? '买入' : t.reason ? `卖出(${t.reason})` : '卖出'} ·{' '}
+                          {formatPrice(t.price)}
                         </span>
                         <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                           {effectiveBlind ? `第${t.barIndex - bounds.startIdx + 1}日` : t.date.slice(5)}
