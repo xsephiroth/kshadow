@@ -632,36 +632,44 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Left: Symbol & Progress */}
-        <div className="flex min-w-0 items-center gap-2 text-xs sm:gap-3 sm:text-sm">
-          <span className="font-semibold whitespace-nowrap">
-            {effectiveBlind
-              ? dataset.source === 'simulated'
-                ? '模拟盲测标的'
-                : '自定义盲测标的'
-              : `${dataset.name} (${dataset.code})`}
-          </span>
-          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-            |
-          </span>
-          <span className="font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap dark:text-slate-300">
-            第 {dayNumber} / {bounds.roundLen} 日
-          </span>
-          <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 sm:block dark:bg-slate-800">
-            <div
-              className="h-full bg-red-600 transition-transform duration-200 dark:bg-red-500"
-              style={{
-                width: '100%',
-                transform: `scaleX(${progressPct / 100})`,
-                transformOrigin: 'left',
-              }}
-            />
-          </div>
-          {!effectiveBlind && currentBar && (
-            <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap dark:text-slate-400">
-              {currentBar.date}
-            </span>
-          )}
-        </div>
+        {(() => {
+          const symbolLabel = effectiveBlind
+            ? dataset.source === 'simulated'
+              ? '模拟盲测标的'
+              : dataset.name || '自定义盲测标的'
+            : `${dataset.name} (${dataset.code})`;
+          return (
+            <div className="flex min-w-0 max-w-full items-center gap-2 text-xs sm:gap-3 sm:text-sm">
+              <span
+                className="max-w-[140px] truncate font-semibold sm:max-w-[220px] lg:max-w-[320px]"
+                title={symbolLabel}
+              >
+                {symbolLabel}
+              </span>
+              <span className="shrink-0 text-slate-300 dark:text-slate-700" aria-hidden="true">
+                |
+              </span>
+              <span className="shrink-0 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap dark:text-slate-300">
+                第 {dayNumber} / {bounds.roundLen} 日
+              </span>
+              <div className="hidden h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-slate-200 sm:block dark:bg-slate-800">
+                <div
+                  className="h-full bg-red-600 transition-transform duration-200 dark:bg-red-500"
+                  style={{
+                    width: '100%',
+                    transform: `scaleX(${progressPct / 100})`,
+                    transformOrigin: 'left',
+                  }}
+                />
+              </div>
+              {!effectiveBlind && currentBar && (
+                <span className="shrink-0 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap dark:text-slate-400">
+                  {currentBar.date}
+                </span>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Right: Indicator & Chart Controls */}
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">

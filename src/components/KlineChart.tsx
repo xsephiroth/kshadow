@@ -107,10 +107,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   const hideTimerRef = useRef<number | null>(null);
   const prevLenRef = useRef(bars.length);
 
-  // When a new day arrives during training, snap back to latest bar if user wasn't far back
+  // When a new day arrives during training, snap back to latest bar if user wasn't far away
   useEffect(() => {
     if (bars.length > prevLenRef.current) {
-      if (rightOffset <= 3) {
+      if (Math.abs(rightOffset) <= 3) {
         setRightOffset(0);
       }
     }
@@ -120,9 +120,14 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   // Reset rightOffset if focusBarIndex is requested
   useEffect(() => {
     if (focusBarIndex !== null && bars.length > 0) {
-      const half = Math.floor(visibleCount / 2);
+      const clampedVis = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, visibleCount));
+      const defaultStartSlot = Math.max(0, bars.length - clampedVis);
+      const half = Math.floor(clampedVis / 2);
       const desiredEnd = Math.min(bars.length - 1, focusBarIndex + half);
-      const offset = Math.max(0, bars.length - 1 - desiredEnd);
+      const desiredStartSlot = desiredEnd - clampedVis + 1;
+      const minOffset = defaultStartSlot - (bars.length - 1);
+      const maxOffset = defaultStartSlot + (clampedVis - 1);
+      const offset = Math.max(minOffset, Math.min(maxOffset, defaultStartSlot - desiredStartSlot));
       setRightOffset(offset);
       setHoverIdx(focusBarIndex);
       if (onFocusHandled) {
@@ -149,21 +154,34 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // Compute clamped visible slice indices
+  // Compute clamped visible slice indices (allow panning past both ends while keeping >= 1 bar visible)
   const view = useMemo(() => {
     const total = bars.length;
     const clampedVis = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, visibleCount));
     if (total === 0) {
-      return { startIdx: 0, endIdx: -1, count: 0, maxOffset: 0, clampedVis };
+      return {
+        startSlot: 0,
+        startIdx: 0,
+        endIdx: -1,
+        count: 0,
+        minOffset: 0,
+        maxOffset: 0,
+        clampedVis,
+      };
     }
-    const maxOffset = Math.max(0, total - Math.min(clampedVis, total));
-    const clampedOffset = Math.max(0, Math.min(maxOffset, rightOffset));
-    const endIdx = total - 1 - clampedOffset;
-    const startIdx = Math.max(0, endIdx - clampedVis + 1);
+    const defaultStartSlot = Math.max(0, total - clampedVis);
+    const minOffset = defaultStartSlot - (total - 1);
+    const maxOffset = defaultStartSlot + (clampedVis - 1);
+    const clampedOffset = Math.max(minOffset, Math.min(maxOffset, rightOffset));
+    const startSlot = defaultStartSlot - clampedOffset;
+    const startIdx = Math.max(0, startSlot);
+    const endIdx = Math.min(total - 1, startSlot + clampedVis - 1);
     return {
+      startSlot,
       startIdx,
       endIdx,
-      count: endIdx - startIdx + 1,
+      count: Math.max(0, endIdx - startIdx + 1),
+      minOffset,
       maxOffset,
       clampedVis,
     };
@@ -315,12 +333,14 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     const stepX = plotW / slotCount;
     const barW = Math.max(1.5, Math.min(38, stepX * 0.72));
     const xAt = (globalIdx: number) =>
-      LEFT_PAD + (globalIdx - view.startIdx + 0.5) * stepX;
+      LEFT_PAD + (globalIdx - view.startSlot + 0.5) * stepX;
 
     // 1. Subtle shade for post-training future bars in Review mode
     if (reviewEndIndex !== null && reviewEndIndex < view.endIdx) {
       const xStart =
-        reviewEndIndex < view.startIdx ? LEFT_PAD : xAt(reviewEndIndex) + stepX / 2;
+        reviewEndIndex < view.startIdx
+          ? xAt(view.startIdx) - stepX / 2
+          : xAt(reviewEndIndex) + stepX / 2;
       const xEnd = xAt(view.endIdx) + stepX / 2;
       ctx.fillStyle = palette.reviewOverlay;
       ctx.fillRect(xStart, 0, Math.max(0, xEnd - xStart), totalH);
@@ -1067,12 +1087,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     }
     const stepX = layout.plotW / Math.max(1, view.clampedVis);
     const localIdx = Math.floor((x - LEFT_PAD) / stepX);
-    if (localIdx < 0 || localIdx >= view.count) {
+    const globalIdx = view.startSlot + localIdx;
+    if (globalIdx < view.startIdx || globalIdx > view.endIdx) {
       setHoverIdx(null);
       setHoverY(null);
       return false;
     }
-    const globalIdx = Math.max(view.startIdx, Math.min(view.endIdx, view.startIdx + localIdx));
     setHoverIdx(globalIdx);
     setHoverY(y);
     return true;
@@ -1102,7 +1122,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const stepX = layout.plotW / Math.max(1, view.clampedVis);
       const barShift = Math.round(dx / stepX);
       const nextOffset = Math.max(
-        0,
+        view.minOffset,
         Math.min(view.maxOffset, dragState.current.startOffset + barShift)
       );
       setRightOffset(nextOffset);
@@ -1157,7 +1177,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     clampedVis: view.clampedVis,
     barsLength: bars.length,
     rightOffset,
+    minOffset: view.minOffset,
     maxOffset: view.maxOffset,
+    startSlot: view.startSlot,
     startIdx: view.startIdx,
     endIdx: view.endIdx,
     count: view.count,
@@ -1171,7 +1193,9 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     clampedVis: view.clampedVis,
     barsLength: bars.length,
     rightOffset,
+    minOffset: view.minOffset,
     maxOffset: view.maxOffset,
+    startSlot: view.startSlot,
     startIdx: view.startIdx,
     endIdx: view.endIdx,
     count: view.count,
@@ -1190,23 +1214,31 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const next = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, Math.round(nextRaw)));
       if (next === z.clampedVis) return;
 
-      const maxOffset = Math.max(0, z.barsLength - Math.min(next, z.barsLength));
-      if (maxOffset === 0) {
+      const newDefaultStartSlot = Math.max(0, z.barsLength - next);
+      const newMinOffset = z.barsLength > 0 ? newDefaultStartSlot - (z.barsLength - 1) : 0;
+      const newMaxOffset = z.barsLength > 0 ? newDefaultStartSlot + (next - 1) : 0;
+
+      if (z.barsLength === 0) {
         setRightOffset(0);
       } else if (anchorX !== undefined && z.count > 0 && z.plotW > 0) {
         const rel = Math.max(0, Math.min(1, (anchorX - LEFT_PAD) / z.plotW));
-        const anchorSlot = rel * z.clampedVis;
-        if (anchorSlot > z.count) {
-          setRightOffset(0);
+        const anchorBar = z.startSlot + rel * z.clampedVis;
+        if (anchorBar < z.startIdx || anchorBar > z.endIdx) {
+          // Hovering over blank space: preserve default 0 or clamp current offset smoothly
+          setRightOffset(
+            z.rightOffset === 0 ? 0 : Math.max(newMinOffset, Math.min(newMaxOffset, z.rightOffset))
+          );
         } else {
           // Anchor bar under mouse cursor so candles expand/contract smoothly around it
-          const anchorBar = z.startIdx + anchorSlot;
-          const desiredEnd = Math.min(z.barsLength - 1, Math.round(anchorBar + (1 - rel) * next));
-          const nextOffset = Math.max(0, Math.min(maxOffset, z.barsLength - 1 - desiredEnd));
+          const desiredStartSlot = Math.round(anchorBar - rel * next);
+          const nextOffset = Math.max(
+            newMinOffset,
+            Math.min(newMaxOffset, newDefaultStartSlot - desiredStartSlot)
+          );
           setRightOffset(nextOffset);
         }
-      } else if (z.rightOffset > maxOffset) {
-        setRightOffset(maxOffset);
+      } else {
+        setRightOffset(Math.max(newMinOffset, Math.min(newMaxOffset, z.rightOffset)));
       }
       z.onVisibleCountChange(next);
     };
@@ -1262,12 +1294,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
       const stepX = z.plotW / Math.max(1, z.clampedVis);
       const localIdx = Math.floor((x - LEFT_PAD) / stepX);
-      if (localIdx < 0 || localIdx >= z.count) {
+      const globalIdx = z.startSlot + localIdx;
+      if (globalIdx < z.startIdx || globalIdx > z.endIdx) {
         setHoverIdx(null);
         setHoverY(null);
         return false;
       }
-      const globalIdx = Math.max(z.startIdx, Math.min(z.endIdx, z.startIdx + localIdx));
       setHoverIdx(globalIdx);
       setHoverY(y);
       return true;
@@ -1325,7 +1357,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           const stepX = z.plotW / Math.max(1, z.clampedVis);
           const barShift = Math.round(dx / stepX);
           const nextOffset = Math.max(
-            0,
+            z.minOffset,
             Math.min(z.maxOffset, touchState.current.startOffset + barShift)
           );
           setRightOffset(nextOffset);
