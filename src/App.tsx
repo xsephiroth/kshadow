@@ -28,6 +28,7 @@ import { TrainingView } from './components/TrainingView';
 import { DataManagerView } from './components/DataManagerView';
 import { HistoryView } from './components/HistoryView';
 import { SettingsModal } from './components/SettingsModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
@@ -73,11 +74,15 @@ export default function App() {
     saveActiveDatasetId(activeDataset.source === 'imported' ? activeDataset.id : null);
   }, [activeDataset.id, activeDataset.source]);
 
-  // Sync theme class on <html>
+  // Sync theme class on <html> and browser status bar theme-color
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
+    const themeColorMeta = document.querySelector<HTMLMetaElement>("meta[name='theme-color']");
+    if (themeColorMeta) {
+      themeColorMeta.content = theme === 'dark' ? '#0d1117' : '#ffffff';
+    }
     saveTheme(theme);
   }, [theme]);
 
@@ -222,7 +227,7 @@ export default function App() {
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#f6f8fa] text-slate-900 dark:bg-[#0d1117] dark:text-[#e6edf3]">
       {/* Clean Responsive Top Bar: 2 compact rows on mobile, single 3-zone 52px row on desktop */}
-      <header className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-white md:h-[52px] md:flex-nowrap md:gap-8 md:px-5 dark:border-slate-800 dark:bg-[#0d1117]">
+      <header className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] md:h-[52px] md:flex-nowrap md:gap-8 md:px-5 md:pt-0 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Zone 1: Brand icon + wordmark */}
         <button
           onClick={() => setActiveTab('train')}
@@ -268,8 +273,9 @@ export default function App() {
           </a>
         </nav>
 
-        {/* Zone 3: Theme toggle + 1 Primary Action */}
+        {/* Zone 3: Install + Theme toggle + 1 Primary Action */}
         <div className="order-2 flex shrink-0 items-center gap-2 py-2 pr-3 md:order-3 md:gap-3 md:p-0">
+          <PWAInstallButton />
           <button
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             aria-label={theme === 'dark' ? '切换浅色主题' : '切换深色主题'}
