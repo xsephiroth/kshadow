@@ -249,7 +249,7 @@ export default function App() {
       }`}
     >
       {/* Clean Responsive Top Bar: 2 compact rows on mobile, single 3-zone 52px row on desktop */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] md:h-[52px] md:flex-nowrap md:gap-8 md:px-5 md:pt-0 dark:border-slate-800 dark:bg-[#0d1117]">
+      <header className="flex max-w-full shrink-0 flex-wrap items-center justify-between border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:h-[52px] md:flex-nowrap md:gap-8 md:pl-[max(1.25rem,env(safe-area-inset-left))] md:pr-[max(1.25rem,env(safe-area-inset-right))] md:pt-0 dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Zone 1: Brand icon + wordmark */}
         <button
           onClick={() => setActiveTab('train')}
@@ -332,7 +332,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className={activeTab === 'train' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : ''}>
+      <main className={activeTab === 'train' ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden' : 'min-w-0'}>
         {activeTab === 'train' && (
           <TrainingView
             dataset={activeDataset}

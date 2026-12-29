@@ -880,7 +880,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       {/* Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-[#0d1117]">
+      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white py-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:gap-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] dark:border-slate-800 dark:bg-[#0d1117]">
         {/* Left: Symbol & Progress */}
         {(() => {
           const symbolLabel = effectiveBlind
@@ -922,7 +922,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         })()}
 
         {/* Right: Indicator & Chart Controls */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => onOpenSettings('indicators')}
             className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -1051,10 +1051,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       </div>
 
       {/* Main Split Workspace */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Left: Chart + Decision Dock */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-0 w-full flex-1">
+          <div className="min-h-0 min-w-0 w-full flex-1 overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:pl-0 lg:pr-0">
             <KlineChart
               bars={visibleBars}
               indicators={calculatedIndicators}
@@ -1092,7 +1092,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               />
             </div>
           ) : (
-            <div className="shrink-0 border-t border-slate-200 bg-white px-3 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3 lg:pb-3 dark:border-slate-800 dark:bg-[#161b22]">
+            <div className="shrink-0 border-t border-slate-200 bg-white pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:py-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] lg:pb-3 dark:border-slate-800 dark:bg-[#161b22]">
               {/* Mobile Compact Quote/Account Bar (opens modal with full quote, account & trade log) */}
               <button
                 type="button"

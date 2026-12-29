@@ -254,9 +254,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
                   采用 A 股通用公式：MACD 柱状线 = (DIF - DEA) × 2
                 </p>
-                <div className="grid grid-cols-3 gap-3">
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       快线周期 (Short)
                     </span>
                     <input
@@ -273,8 +273,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-sm tabular-nums dark:border-slate-700 dark:bg-[#0d1117]"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       慢线周期 (Long)
                     </span>
                     <input
@@ -291,8 +291,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-sm tabular-nums dark:border-slate-700 dark:bg-[#0d1117]"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       信号周期 (M)
                     </span>
                     <input
@@ -318,9 +318,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
                   默认 (9, 3, 3)，参考线为 20 / 50 / 80
                 </p>
-                <div className="grid grid-cols-3 gap-3">
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       周期 (N)
                     </span>
                     <input
@@ -337,8 +337,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-sm tabular-nums dark:border-slate-700 dark:bg-[#0d1117]"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       K 平滑 (M1)
                     </span>
                     <input
@@ -355,8 +355,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-sm tabular-nums dark:border-slate-700 dark:bg-[#0d1117]"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       D 平滑 (M2)
                     </span>
                     <input
@@ -459,9 +459,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
                 <h3 className="mb-3 text-sm font-semibold">交易费率（A 股模拟）</h3>
-                <div className="grid grid-cols-3 gap-3">
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       佣金（万分之）
                     </span>
                     <input
@@ -479,8 +479,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-sm tabular-nums dark:border-slate-700 dark:bg-[#0d1117]"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       最低佣金（元）
                     </span>
                     <input
@@ -497,8 +497,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-sm tabular-nums dark:border-slate-700 dark:bg-[#0d1117]"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex flex-col justify-end">
+                    <span className="mb-1 block text-[11px] leading-tight text-slate-500 sm:text-xs dark:text-slate-400">
                       卖出印花税（万分之）
                     </span>
                     <input

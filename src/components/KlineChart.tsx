@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CalculatedIndicators,
   IndicatorSettings,
@@ -38,7 +38,7 @@ interface PaneRect {
   label: string;
 }
 
-const RIGHT_AXIS_W = 68;
+const DEFAULT_RIGHT_AXIS_W = 68;
 const LEFT_PAD = 10;
 const BOTTOM_AXIS_H = 24;
 const MIN_VISIBLE = 12;
@@ -73,7 +73,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ width: 900, height: 520 });
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const [rightOffset, setRightOffset] = useState(0); // How many bars from the latest end
   const [hoverIdx, setHoverIdx] = useState<number | null>(null); // Global bar index
   const [hoverY, setHoverY] = useState<number | null>(null);
@@ -217,21 +217,51 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     }
   }, [focusBarIndex, bars.length, visibleCount, onFocusHandled]);
 
-  // ResizeObserver for sharp dynamic sizing
-  useEffect(() => {
+  // Synchronous initial measurement + ResizeObserver/orientationchange/visualViewport sync
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+      if (w > 0 && h > 0) {
+        setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+
+    measure();
+
     const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const w = Math.floor(entry.contentRect.width);
-        const h = Math.floor(entry.contentRect.height);
-        if (w > 100 && h > 100) {
-          setSize({ width: w, height: h });
-        }
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.floor(entry.contentRect.width);
+      const h = Math.floor(entry.contentRect.height);
+      if (w > 0 && h > 0) {
+        setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       }
     });
     observer.observe(el);
-    return () => observer.disconnect();
+
+    const onWindowResize = () => {
+      window.requestAnimationFrame(measure);
+    };
+    window.addEventListener('resize', onWindowResize);
+    window.addEventListener('orientationchange', onWindowResize);
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', onWindowResize);
+    }
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('orientationchange', onWindowResize);
+      if (vv) {
+        vv.removeEventListener('resize', onWindowResize);
+      }
+    };
   }, []);
 
   // Compute clamped visible slice indices (allow panning past both ends while keeping >= 1 bar visible)
@@ -334,10 +364,28 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     };
   }, [isDark]);
 
-  // Compute pane vertical layout
+  // Responsive right price axis width based on formatted price magnitude
+  const rightAxisW = useMemo(() => {
+    let maxMag = 0;
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      if (b.high > maxMag) maxMag = b.high;
+    }
+    if (avgCost !== null && avgCost > maxMag) maxMag = avgCost;
+    if (maxMag <= 0) return DEFAULT_RIGHT_AXIS_W;
+    const len = formatPrice(maxMag).length;
+    if (len >= 8) return 82;
+    if (len === 7) return 74;
+    if (len === 6) return 68;
+    return 62;
+  }, [bars, avgCost]);
+
+  // Compute pane vertical layout (guarantee LEFT_PAD + plotW + rightAxisW <= size.width)
   const layout = useMemo(() => {
-    const plotW = Math.max(100, size.width - LEFT_PAD - RIGHT_AXIS_W);
-    const totalH = Math.max(200, size.height - BOTTOM_AXIS_H);
+    const effectiveRightW =
+      size.width > 0 ? Math.min(rightAxisW, Math.max(48, Math.floor(size.width * 0.28))) : rightAxisW;
+    const plotW = Math.max(0, size.width - LEFT_PAD - effectiveRightW);
+    const totalH = Math.max(0, size.height - BOTTOM_AXIS_H);
 
     const hasVol = settings.showVolume;
     const hasMacd = settings.showMACD;
@@ -386,8 +434,11 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       panes.main.bottom = totalH;
     }
 
-    return { plotW, totalH, panes };
-  }, [size.width, size.height, settings.showVolume, settings.showMACD, settings.showKDJ]);
+    const isCompactHeader = plotW > 0 && plotW < 760;
+    const mainTopPad = isCompactHeader ? (plotW < 360 ? 54 : 44) : 28;
+
+    return { plotW, totalH, rightAxisW: effectiveRightW, isCompactHeader, mainTopPad, panes };
+  }, [size.width, size.height, rightAxisW, settings.showVolume, settings.showMACD, settings.showKDJ]);
 
   // Draw the entire synchronized chart
   useEffect(() => {
@@ -396,18 +447,24 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    if (size.width <= 0 || size.height <= 0) return;
+
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = size.width * dpr;
-    canvas.height = size.height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pixelW = Math.max(1, Math.round(size.width * dpr));
+    const pixelH = Math.max(1, Math.round(size.height * dpr));
+    if (canvas.width !== pixelW) canvas.width = pixelW;
+    if (canvas.height !== pixelH) canvas.height = pixelH;
+    ctx.setTransform(pixelW / size.width, 0, 0, pixelH / size.height, 0, 0);
 
     // Clear canvas
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, size.width, size.height);
 
-    if (view.count === 0 || !layout.panes.main) return;
+    if (view.count === 0 || !layout.panes.main || layout.plotW <= 20 || layout.totalH <= 40) return;
 
-    const { plotW, totalH, panes } = layout;
+    const { plotW, totalH, rightAxisW: axisW, panes } = layout;
+    const axisLabelMaxW = Math.max(24, axisW - 10);
+    const axisBadgeTextMaxW = Math.max(24, axisW - 10);
     const mainPane = layout.panes.main;
     const slotCount = Math.max(1, view.clampedVis);
     const stepX = plotW / slotCount;
@@ -428,7 +485,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     // 2. Vertical date gridlines & bottom X-axis labels
     const isIntraday = bars.length > 0 && bars[0].date.length > 10;
-    const maxLabels = Math.max(4, Math.floor(plotW / (isIntraday ? 124 : 110)));
+    const maxLabels = Math.max(2, Math.floor(plotW / (isIntraday ? 124 : 110)));
     const labelStep = Math.max(1, Math.ceil(slotCount / maxLabels));
     ctx.font = '11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
@@ -486,7 +543,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       hoverIdx !== null && hoverIdx >= 0 && hoverIdx < bars.length ? hoverIdx : view.endIdx;
 
     // 3. Draw MAIN K-line pane
-    const mainTopPad = 28;
+    const mainTopPad = layout.mainTopPad;
     const mainBottomPad = 22;
     const mainInnerH = Math.max(40, mainPane.height - mainTopPad - mainBottomPad);
 
@@ -544,7 +601,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = palette.axisText;
-      ctx.fillText(formatPrice(p), LEFT_PAD + plotW + 8, y);
+      ctx.fillText(formatPrice(p), LEFT_PAD + plotW + 6, y, axisLabelMaxW);
     }
 
     // Clip MAs, candlesticks, and trade markers strictly to main pane plot area
@@ -631,7 +688,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           const isBuy = t.side === 'buy';
           const markerY = isBuy
             ? Math.min(mainPane.bottom - 10, yLow + 13 + k * 15)
-            : Math.max(mainPane.top + 34, yHigh - 13 - k * 15);
+            : Math.max(mainPane.top + mainTopPad + 6, yHigh - 13 - k * 15);
           ctx.fillStyle = isBuy ? palette.up : palette.down;
           ctx.beginPath();
           if (isBuy) {
@@ -705,9 +762,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     }
 
     // Avg cost horizontal dashed line (only when holding)
+    const priceLineMinY = mainPane.top + Math.max(8, mainTopPad - 6);
     if (avgCost !== null && avgCost > 0 && avgCost >= minPrice && avgCost <= maxPrice) {
       const cy = Math.round(yPrice(avgCost)) + 0.5;
-      if (cy >= mainPane.top + 8 && cy <= mainPane.bottom - 8) {
+      if (cy >= priceLineMinY && cy <= mainPane.bottom - 8) {
         ctx.save();
         ctx.strokeStyle = palette.costLine;
         ctx.setLineDash([5, 4]);
@@ -720,19 +778,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
         // Axis badge for cost
         ctx.fillStyle = palette.costLine;
-        ctx.fillRect(LEFT_PAD + plotW + 2, cy - 8, RIGHT_AXIS_W - 4, 16);
+        ctx.fillRect(LEFT_PAD + plotW + 2, cy - 8, axisW - 4, 16);
         ctx.fillStyle = '#0d1117';
         ctx.font = 'bold 10px "JetBrains Mono", monospace';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(formatPrice(avgCost), LEFT_PAD + plotW + 7, cy);
+        ctx.fillText(formatPrice(avgCost), LEFT_PAD + plotW + 6, cy, axisBadgeTextMaxW);
       }
     }
 
     // Last visible close dashed line
     const latestBar = bars[bars.length - 1];
     const ly = Math.round(yPrice(latestBar.close)) + 0.5;
-    if (ly >= mainPane.top + 8 && ly <= mainPane.bottom - 8) {
+    if (ly >= priceLineMinY && ly <= mainPane.bottom - 8) {
       ctx.save();
       ctx.strokeStyle = palette.priceLine;
       ctx.setLineDash([2, 3]);
@@ -744,29 +802,38 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.restore();
 
       ctx.fillStyle = palette.priceLine;
-      ctx.fillRect(LEFT_PAD + plotW + 2, ly - 8, RIGHT_AXIS_W - 4, 16);
+      ctx.fillRect(LEFT_PAD + plotW + 2, ly - 8, axisW - 4, 16);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 10px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(formatPrice(latestBar.close), LEFT_PAD + plotW + 7, ly);
+      ctx.fillText(formatPrice(latestBar.close), LEFT_PAD + plotW + 6, ly, axisBadgeTextMaxW);
     }
 
-    // Top-left MA readout strip inside main pane
+    // Top-left MA readout strip inside main pane (clipped strictly to plot area)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(LEFT_PAD, mainPane.top, plotW, 24);
+    ctx.clip();
     let lx = LEFT_PAD + 4;
-    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.font = layout.isCompactHeader
+      ? '10px "JetBrains Mono", monospace'
+      : '11px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
+    const maGap = layout.isCompactHeader ? 8 : 10;
     for (const ma of settings.mas) {
       if (!ma.enabled) continue;
       const val = indicators.maSeries[ma.id]?.[activeIdx];
       const prefix = ma.type === 'EMA' ? `EMA${ma.period}` : `MA${ma.period}`;
       const text = `${prefix}:${val !== null && val !== undefined ? formatPrice(val) : '--'}`;
+      const textW = ctx.measureText(text).width;
+      if (lx > LEFT_PAD + 4 && lx + textW > LEFT_PAD + plotW - 4) break;
       ctx.fillStyle = ma.color;
-      ctx.fillText(text, lx, mainPane.top + 8);
-      lx += ctx.measureText(text).width + 12;
-      if (lx > LEFT_PAD + plotW - 80) break;
+      ctx.fillText(text, lx, mainPane.top + (layout.isCompactHeader ? 7 : 8));
+      lx += textW + maGap;
     }
+    ctx.restore();
 
     // Pane separator line
     ctx.strokeStyle = palette.border;
@@ -830,27 +897,39 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.fillStyle = palette.axisText;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(formatVolume(maxVol), LEFT_PAD + plotW + 8, vp.top + vTopPad);
+      ctx.fillText(formatVolume(maxVol), LEFT_PAD + plotW + 6, vp.top + vTopPad, axisLabelMaxW);
 
-      // Top-left readout
+      // Top-left readout (clipped strictly to plot area)
+      const subReadoutFont = layout.isCompactHeader
+        ? plotW < 360
+          ? '9px "JetBrains Mono", monospace'
+          : '10px "JetBrains Mono", monospace'
+        : '11px "JetBrains Mono", monospace';
+      const subReadoutGap = layout.isCompactHeader ? (plotW < 360 ? 6 : 8) : 10;
+      const subReadoutY = vp.top + (layout.isCompactHeader ? 6 : 5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(LEFT_PAD, vp.top, plotW, 20);
+      ctx.clip();
       const aVol = bars[activeIdx]?.volume ?? 0;
       const aV5 = indicators.volMa5[activeIdx];
       const aV10 = indicators.volMa10[activeIdx];
       let vx = LEFT_PAD + 4;
-      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.font = subReadoutFont;
       const vTxt = `VOL:${formatVolume(aVol)}`;
       ctx.fillStyle = palette.textMuted;
-      ctx.fillText(vTxt, vx, vp.top + 5);
-      vx += ctx.measureText(vTxt).width + 12;
+      ctx.fillText(vTxt, vx, subReadoutY);
+      vx += ctx.measureText(vTxt).width + subReadoutGap;
 
       const m5Txt = `MA5:${formatVolume(aV5)}`;
       ctx.fillStyle = palette.volMa5;
-      ctx.fillText(m5Txt, vx, vp.top + 5);
-      vx += ctx.measureText(m5Txt).width + 12;
+      ctx.fillText(m5Txt, vx, subReadoutY);
+      vx += ctx.measureText(m5Txt).width + subReadoutGap;
 
       const m10Txt = `MA10:${formatVolume(aV10)}`;
       ctx.fillStyle = palette.volMa10;
-      ctx.fillText(m10Txt, vx, vp.top + 5);
+      ctx.fillText(m10Txt, vx, subReadoutY);
+      ctx.restore();
 
       ctx.strokeStyle = palette.border;
       ctx.beginPath();
@@ -934,34 +1013,46 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.fillStyle = palette.axisText;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(maxAbs.toFixed(2), LEFT_PAD + plotW + 8, mp.top + topPad + 2);
-      ctx.fillText('0.00', LEFT_PAD + plotW + 8, zeroY);
-      ctx.fillText((-maxAbs).toFixed(2), LEFT_PAD + plotW + 8, mp.bottom - botPad - 2);
+      ctx.fillText(maxAbs.toFixed(2), LEFT_PAD + plotW + 6, mp.top + topPad + 2, axisLabelMaxW);
+      ctx.fillText('0.00', LEFT_PAD + plotW + 6, zeroY, axisLabelMaxW);
+      ctx.fillText((-maxAbs).toFixed(2), LEFT_PAD + plotW + 6, mp.bottom - botPad - 2, axisLabelMaxW);
 
-      // Top-left readout
+      // Top-left readout (clipped strictly to plot area)
+      const macdReadoutFont = layout.isCompactHeader
+        ? plotW < 360
+          ? '9px "JetBrains Mono", monospace'
+          : '10px "JetBrains Mono", monospace'
+        : '11px "JetBrains Mono", monospace';
+      const macdReadoutGap = layout.isCompactHeader ? (plotW < 360 ? 6 : 8) : 10;
+      const macdReadoutY = mp.top + (layout.isCompactHeader ? 6 : 5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(LEFT_PAD, mp.top, plotW, 20);
+      ctx.clip();
       const am = indicators.macd[activeIdx];
       let mx = LEFT_PAD + 4;
-      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.font = macdReadoutFont;
       ctx.textBaseline = 'top';
       const title = `MACD(${settings.macd.fast},${settings.macd.slow},${settings.macd.signal})`;
       ctx.fillStyle = palette.textMuted;
-      ctx.fillText(title, mx, mp.top + 5);
-      mx += ctx.measureText(title).width + 12;
+      ctx.fillText(title, mx, macdReadoutY);
+      mx += ctx.measureText(title).width + macdReadoutGap;
 
       const difTxt = `DIF:${am?.dif !== null && am?.dif !== undefined ? am.dif.toFixed(3) : '--'}`;
       ctx.fillStyle = palette.dif;
-      ctx.fillText(difTxt, mx, mp.top + 5);
-      mx += ctx.measureText(difTxt).width + 12;
+      ctx.fillText(difTxt, mx, macdReadoutY);
+      mx += ctx.measureText(difTxt).width + macdReadoutGap;
 
       const deaTxt = `DEA:${am?.dea !== null && am?.dea !== undefined ? am.dea.toFixed(3) : '--'}`;
       ctx.fillStyle = palette.dea;
-      ctx.fillText(deaTxt, mx, mp.top + 5);
-      mx += ctx.measureText(deaTxt).width + 12;
+      ctx.fillText(deaTxt, mx, macdReadoutY);
+      mx += ctx.measureText(deaTxt).width + macdReadoutGap;
 
       const mVal = am?.macd ?? null;
       const mTxt = `MACD:${mVal !== null ? mVal.toFixed(3) : '--'}`;
       ctx.fillStyle = mVal !== null && mVal >= 0 ? palette.up : palette.down;
-      ctx.fillText(mTxt, mx, mp.top + 5);
+      ctx.fillText(mTxt, mx, macdReadoutY);
+      ctx.restore();
 
       ctx.strokeStyle = palette.border;
       ctx.beginPath();
@@ -1013,7 +1104,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         ctx.moveTo(LEFT_PAD, ry);
         ctx.lineTo(LEFT_PAD + plotW, ry);
         ctx.stroke();
-        ctx.fillText(String(ref), LEFT_PAD + plotW + 8, ry);
+        ctx.fillText(String(ref), LEFT_PAD + plotW + 6, ry, axisLabelMaxW);
       }
       ctx.restore();
 
@@ -1047,29 +1138,41 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       drawKdjLine('j', palette.j);
       ctx.restore();
 
-      // Top-left readout
+      // Top-left readout (clipped strictly to plot area)
+      const kdjReadoutFont = layout.isCompactHeader
+        ? plotW < 360
+          ? '9px "JetBrains Mono", monospace'
+          : '10px "JetBrains Mono", monospace'
+        : '11px "JetBrains Mono", monospace';
+      const kdjReadoutGap = layout.isCompactHeader ? (plotW < 360 ? 6 : 8) : 10;
+      const kdjReadoutY = kp.top + (layout.isCompactHeader ? 6 : 5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(LEFT_PAD, kp.top, plotW, 20);
+      ctx.clip();
       const ak = indicators.kdj[activeIdx];
       let kx = LEFT_PAD + 4;
-      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.font = kdjReadoutFont;
       ctx.textBaseline = 'top';
       const title = `KDJ(${settings.kdj.n},${settings.kdj.m1},${settings.kdj.m2})`;
       ctx.fillStyle = palette.textMuted;
-      ctx.fillText(title, kx, kp.top + 5);
-      kx += ctx.measureText(title).width + 12;
+      ctx.fillText(title, kx, kdjReadoutY);
+      kx += ctx.measureText(title).width + kdjReadoutGap;
 
       const kTxt = `K:${ak?.k !== null && ak?.k !== undefined ? ak.k.toFixed(1) : '--'}`;
       ctx.fillStyle = palette.k;
-      ctx.fillText(kTxt, kx, kp.top + 5);
-      kx += ctx.measureText(kTxt).width + 12;
+      ctx.fillText(kTxt, kx, kdjReadoutY);
+      kx += ctx.measureText(kTxt).width + kdjReadoutGap;
 
       const dTxt = `D:${ak?.d !== null && ak?.d !== undefined ? ak.d.toFixed(1) : '--'}`;
       ctx.fillStyle = palette.d;
-      ctx.fillText(dTxt, kx, kp.top + 5);
-      kx += ctx.measureText(dTxt).width + 12;
+      ctx.fillText(dTxt, kx, kdjReadoutY);
+      kx += ctx.measureText(dTxt).width + kdjReadoutGap;
 
       const jTxt = `J:${ak?.j !== null && ak?.j !== undefined ? ak.j.toFixed(1) : '--'}`;
       ctx.fillStyle = palette.j;
-      ctx.fillText(jTxt, kx, kp.top + 5);
+      ctx.fillText(jTxt, kx, kdjReadoutY);
+      ctx.restore();
 
       ctx.strokeStyle = palette.border;
       ctx.beginPath();
@@ -1117,12 +1220,12 @@ export const KlineChart: React.FC<KlineChartProps> = ({
             maxPrice - ((hoverY - mainPane.top - mainTopPad) / mainInnerH) * (maxPrice - minPrice);
           ctx.setLineDash([]);
           ctx.fillStyle = palette.tagBg;
-          ctx.fillRect(LEFT_PAD + plotW + 2, cy - 9, RIGHT_AXIS_W - 4, 18);
+          ctx.fillRect(LEFT_PAD + plotW + 2, cy - 9, axisW - 4, 18);
           ctx.fillStyle = palette.tagText;
           ctx.font = '11px "JetBrains Mono", monospace';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(formatPrice(hoveredPrice), LEFT_PAD + plotW + 7, cy);
+          ctx.fillText(formatPrice(hoveredPrice), LEFT_PAD + plotW + 6, cy, axisBadgeTextMaxW);
         }
       }
 
@@ -1691,7 +1794,6 @@ export const KlineChart: React.FC<KlineChartProps> = ({
             ? 'cursor-grabbing'
             : 'cursor-grab'
         }`}
-        style={{ width: size.width, height: size.height }}
       />
       {(['main', 'macd', 'kdj'] as VerticalPaneKey[]).map((key) => {
         const pane = layout.panes[key];
@@ -1715,32 +1817,60 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           </button>
         );
       })}
-      {inspectBar && hoverIdx !== null && (
-        <div className="pointer-events-none absolute top-1.5 right-[76px] hidden items-center gap-3 rounded border border-slate-300/70 bg-white/90 px-2.5 py-1 font-mono text-[11px] text-slate-700 backdrop-blur-sm sm:flex dark:border-slate-700/80 dark:bg-[#161b22]/90 dark:text-slate-300">
-          <span>
-            {blindMode
-              ? inspectIdx < trainingStartIndex
-                ? `历史-${trainingStartIndex - inspectIdx}`
-                : `第${inspectIdx - trainingStartIndex + 1}日`
-              : inspectBar.date}
-          </span>
-          <span className="tabular-nums">开 {formatPrice(inspectBar.open)}</span>
-          <span className="tabular-nums">高 {formatPrice(inspectBar.high)}</span>
-          <span className="tabular-nums">低 {formatPrice(inspectBar.low)}</span>
-          <span
-            className={`font-semibold tabular-nums ${
-              changePct > 0
-                ? 'text-red-600 dark:text-red-400'
-                : changePct < 0
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : ''
-            }`}
+      {inspectBar && hoverIdx !== null && (() => {
+        const dateText = blindMode
+          ? inspectIdx < trainingStartIndex
+            ? `历史-${trainingStartIndex - inspectIdx}`
+            : `第${inspectIdx - trainingStartIndex + 1}日`
+          : layout.isCompactHeader && inspectBar.date.length > 10
+          ? inspectBar.date.slice(5, 16)
+          : layout.isCompactHeader
+          ? inspectBar.date.slice(2)
+          : inspectBar.date;
+        const closeTone =
+          changePct > 0
+            ? 'text-red-600 dark:text-red-400'
+            : changePct < 0
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : '';
+
+        if (layout.isCompactHeader) {
+          return (
+            <div
+              className="pointer-events-none absolute top-[21px] flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] leading-tight text-slate-600 dark:text-slate-300"
+              style={{
+                left: LEFT_PAD + 4,
+                maxWidth: Math.max(0, layout.plotW - 8),
+              }}
+            >
+              <span className="tabular-nums text-slate-500 dark:text-slate-400">{dateText}</span>
+              <span className="tabular-nums">开{formatPrice(inspectBar.open)}</span>
+              <span className="tabular-nums">高{formatPrice(inspectBar.high)}</span>
+              <span className="tabular-nums">低{formatPrice(inspectBar.low)}</span>
+              <span className={`font-semibold tabular-nums ${closeTone}`}>
+                收{formatPrice(inspectBar.close)} ({formatSignedPct(changePct)})
+                {isInspectLimitUp ? ' 涨停' : isInspectLimitDown ? ' 跌停' : ''}
+              </span>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            className="pointer-events-none absolute top-1.5 flex items-center gap-3 rounded border border-slate-300/70 bg-white/90 px-2.5 py-1 font-mono text-[11px] text-slate-700 backdrop-blur-sm dark:border-slate-700/80 dark:bg-[#161b22]/90 dark:text-slate-300"
+            style={{ right: layout.rightAxisW + 8 }}
           >
-            收 {formatPrice(inspectBar.close)} ({formatSignedPct(changePct)})
-            {isInspectLimitUp ? ' 涨停' : isInspectLimitDown ? ' 跌停' : ''}
-          </span>
-        </div>
-      )}
+            <span>{dateText}</span>
+            <span className="tabular-nums">开 {formatPrice(inspectBar.open)}</span>
+            <span className="tabular-nums">高 {formatPrice(inspectBar.high)}</span>
+            <span className="tabular-nums">低 {formatPrice(inspectBar.low)}</span>
+            <span className={`font-semibold tabular-nums ${closeTone}`}>
+              收 {formatPrice(inspectBar.close)} ({formatSignedPct(changePct)})
+              {isInspectLimitUp ? ' 涨停' : isInspectLimitDown ? ' 跌停' : ''}
+            </span>
+          </div>
+        );
+      })()}
     </div>
   );
 };
