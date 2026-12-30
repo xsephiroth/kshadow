@@ -47,17 +47,29 @@ const TAP_THRESHOLD = 6;
 const CROSSHAIR_HIDE_MS = 2000;
 const MIN_VSCALE = 0.25;
 const MAX_VSCALE = 8;
-const MIN_VOFFSET = -4;
-const MAX_VOFFSET = 4;
 
 type VerticalPaneKey = 'main' | 'macd' | 'kdj';
-type VScales = Record<VerticalPaneKey, number>;
-type VOffsets = Record<VerticalPaneKey, number>;
+interface VerticalRange {
+  min: number;
+  max: number;
+}
+type ManualVRanges = Record<VerticalPaneKey, VerticalRange | null>;
 
-const DEFAULT_VSCALES: VScales = { main: 1, macd: 1, kdj: 1 };
-const DEFAULT_VOFFSETS: VOffsets = { main: 0, macd: 0, kdj: 0 };
-const clampVScale = (val: number) => Math.max(MIN_VSCALE, Math.min(MAX_VSCALE, val));
-const clampVOffset = (val: number) => Math.max(MIN_VOFFSET, Math.min(MAX_VOFFSET, val));
+const DEFAULT_MANUAL_RANGES: ManualVRanges = { main: null, macd: null, kdj: null };
+
+const scaleVerticalRange = (
+  range: VerticalRange,
+  factor: number,
+  pane: VerticalPaneKey
+): VerticalRange => {
+  const span = Math.max(1e-6, range.max - range.min);
+  const mid = (range.min + range.max) / 2;
+  const minHalf = pane === 'kdj' ? 1 : 5e-5;
+  const maxHalf = pane === 'kdj' ? Math.max(500, span * 10) : Math.max(span * 10, pane === 'macd' ? 5000 : 5e5);
+  const clampedFactor = Math.max(MIN_VSCALE, Math.min(MAX_VSCALE, factor));
+  const nextHalf = Math.max(minHalf, Math.min(maxHalf, (span / 2) / clampedFactor));
+  return { min: mid - nextHalf, max: mid + nextHalf };
+};
 
 export const KlineChart: React.FC<KlineChartProps> = ({
   bars,
@@ -84,17 +96,21 @@ export const KlineChart: React.FC<KlineChartProps> = ({
   const [hoverY, setHoverY] = useState<number | null>(null);
   const [crosshairMode, setCrosshairMode] = useState(false);
   const [isDraggingPan, setIsDraggingPan] = useState(false);
-  const [vScales, setVScales] = useState<VScales>(DEFAULT_VSCALES);
-  const [vOffsets, setVOffsets] = useState<VOffsets>(DEFAULT_VOFFSETS);
+  const [manualRanges, setManualRanges] = useState<ManualVRanges>(DEFAULT_MANUAL_RANGES);
   const [isDraggingVScale, setIsDraggingVScale] = useState(false);
   const [hoverAxisPane, setHoverAxisPane] = useState<VerticalPaneKey | null>(null);
+  const lastRangesRef = useRef<Record<VerticalPaneKey, VerticalRange>>({
+    main: { min: 0, max: 100 },
+    macd: { min: -0.01, max: 0.01 },
+    kdj: { min: 0, max: 100 },
+  });
   const dragState = useRef<{
     active: boolean;
     startX: number;
     startY: number;
     startOffset: number;
     startPane: VerticalPaneKey | null;
-    startVOffset: number;
+    startRange: VerticalRange | null;
     startInnerH: number;
     moved: boolean;
   }>({
@@ -103,7 +119,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     startY: 0,
     startOffset: 0,
     startPane: null,
-    startVOffset: 0,
+    startRange: null,
     startInnerH: 100,
     moved: false,
   });
@@ -111,23 +127,23 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     active: boolean;
     pane: VerticalPaneKey;
     startY: number;
-    startScale: number;
+    startRange: VerticalRange;
   }>({
     active: false,
     pane: 'main',
     startY: 0,
-    startScale: 1,
+    startRange: { min: 0, max: 100 },
   });
   const vTouchState = useRef<{
     active: boolean;
     pane: VerticalPaneKey;
     startClientY: number;
-    startScale: number;
+    startRange: VerticalRange;
   }>({
     active: false,
     pane: 'main',
     startClientY: 0,
-    startScale: 1,
+    startRange: { min: 0, max: 100 },
   });
   const pinchState = useRef<{ active: boolean; startDist: number; startCount: number }>({
     active: false,
@@ -142,7 +158,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     startClientY: number;
     startOffset: number;
     startPane: VerticalPaneKey | null;
-    startVOffset: number;
+    startRange: VerticalRange | null;
     startInnerH: number;
     moved: boolean;
   }>({
@@ -153,7 +169,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     startClientY: 0,
     startOffset: 0,
     startPane: null,
-    startVOffset: 0,
+    startRange: null,
     startInnerH: 100,
     moved: false,
   });
@@ -174,8 +190,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     touchState.current.active = false;
     pinchState.current.active = false;
     setRightOffset(0);
-    setVScales(DEFAULT_VSCALES);
-    setVOffsets(DEFAULT_VOFFSETS);
+    setManualRanges(DEFAULT_MANUAL_RANGES);
     setHoverIdx(null);
     setHoverY(null);
     setCrosshairMode(false);
@@ -566,46 +581,43 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     const mainBottomPad = 22;
     const mainInnerH = Math.max(40, mainPane.height - mainTopPad - mainBottomPad);
 
-    let minPrice = Infinity;
-    let maxPrice = -Infinity;
-    for (let i = view.startIdx; i <= view.endIdx; i++) {
-      const b = bars[i];
-      if (b.low < minPrice) minPrice = b.low;
-      if (b.high > maxPrice) maxPrice = b.high;
-      for (const ma of settings.mas) {
-        if (!ma.enabled) continue;
-        const val = indicators.maSeries[ma.id]?.[i];
-        if (val !== null && val !== undefined) {
-          if (val < minPrice) minPrice = val;
-          if (val > maxPrice) maxPrice = val;
+    let minPrice: number;
+    let maxPrice: number;
+    if (manualRanges.main) {
+      minPrice = manualRanges.main.min;
+      maxPrice = manualRanges.main.max;
+    } else {
+      minPrice = Infinity;
+      maxPrice = -Infinity;
+      for (let i = view.startIdx; i <= view.endIdx; i++) {
+        const b = bars[i];
+        if (b.low < minPrice) minPrice = b.low;
+        if (b.high > maxPrice) maxPrice = b.high;
+        for (const ma of settings.mas) {
+          if (!ma.enabled) continue;
+          const val = indicators.maSeries[ma.id]?.[i];
+          if (val !== null && val !== undefined) {
+            if (val < minPrice) minPrice = val;
+            if (val > maxPrice) maxPrice = val;
+          }
         }
       }
-    }
-    if (avgCost !== null && avgCost > 0) {
-      // Only stretch gently if avgCost is reasonably close (within 35%)
-      if (avgCost >= minPrice * 0.65 && avgCost <= maxPrice * 1.35) {
-        minPrice = Math.min(minPrice, avgCost);
-        maxPrice = Math.max(maxPrice, avgCost);
+      if (avgCost !== null && avgCost > 0) {
+        // Only stretch gently if avgCost is reasonably close (within 35%)
+        if (avgCost >= minPrice * 0.65 && avgCost <= maxPrice * 1.35) {
+          minPrice = Math.min(minPrice, avgCost);
+          maxPrice = Math.max(maxPrice, avgCost);
+        }
       }
+      if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice)) {
+        minPrice = 0;
+        maxPrice = 100;
+      }
+      const priceSpan = Math.max(0.01, maxPrice - minPrice);
+      minPrice -= priceSpan * 0.06;
+      maxPrice += priceSpan * 0.06;
     }
-    if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice)) {
-      minPrice = 0;
-      maxPrice = 100;
-    }
-    const priceSpan = Math.max(0.01, maxPrice - minPrice);
-    minPrice -= priceSpan * 0.06;
-    maxPrice += priceSpan * 0.06;
-    if (vScales.main !== 1) {
-      const baseMid = (minPrice + maxPrice) / 2;
-      const scaledHalf = Math.max(0.005, (maxPrice - minPrice) / 2) / vScales.main;
-      minPrice = baseMid - scaledHalf;
-      maxPrice = baseMid + scaledHalf;
-    }
-    if (vOffsets.main !== 0) {
-      const shiftP = vOffsets.main * (maxPrice - minPrice);
-      minPrice += shiftP;
-      maxPrice += shiftP;
-    }
+    lastRangesRef.current.main = { min: minPrice, max: maxPrice };
     const yPrice = (p: number) =>
       mainPane.top + mainTopPad + ((maxPrice - p) / (maxPrice - minPrice)) * mainInnerH;
 
@@ -969,21 +981,28 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const botPad = 6;
       const innerH = Math.max(24, mp.height - topPad - botPad);
 
-      let maxAbs = 0.01;
-      for (let i = view.startIdx; i <= view.endIdx; i++) {
-        const pt = indicators.macd[i];
-        if (!pt) continue;
-        maxAbs = Math.max(
-          maxAbs,
-          Math.abs(pt.dif ?? 0),
-          Math.abs(pt.dea ?? 0),
-          Math.abs(pt.macd ?? 0)
-        );
+      let minMacd: number;
+      let maxMacd: number;
+      if (manualRanges.macd) {
+        minMacd = manualRanges.macd.min;
+        maxMacd = manualRanges.macd.max;
+      } else {
+        let maxAbs = 0.01;
+        for (let i = view.startIdx; i <= view.endIdx; i++) {
+          const pt = indicators.macd[i];
+          if (!pt) continue;
+          maxAbs = Math.max(
+            maxAbs,
+            Math.abs(pt.dif ?? 0),
+            Math.abs(pt.dea ?? 0),
+            Math.abs(pt.macd ?? 0)
+          );
+        }
+        maxAbs = Math.max(0.0001, maxAbs * 1.12);
+        minMacd = -maxAbs;
+        maxMacd = maxAbs;
       }
-      maxAbs = Math.max(0.0001, (maxAbs * 1.12) / vScales.macd);
-      const macdShift = vOffsets.macd * (maxAbs * 2);
-      const minMacd = -maxAbs + macdShift;
-      const maxMacd = maxAbs + macdShift;
+      lastRangesRef.current.macd = { min: minMacd, max: maxMacd };
       const yMacd = (v: number) => mp.top + topPad + ((maxMacd - v) / (maxMacd - minMacd)) * innerH;
       const zeroY = Math.round(yMacd(0)) + 0.5;
 
@@ -1099,30 +1118,27 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const botPad = 6;
       const innerH = Math.max(24, kp.height - topPad - botPad);
 
-      let minK = 0;
-      let maxK = 100;
-      for (let i = view.startIdx; i <= view.endIdx; i++) {
-        const pt = indicators.kdj[i];
-        if (!pt) continue;
-        if (pt.j !== null) {
-          minK = Math.min(minK, pt.j);
-          maxK = Math.max(maxK, pt.j);
+      let minK: number;
+      let maxK: number;
+      if (manualRanges.kdj) {
+        minK = manualRanges.kdj.min;
+        maxK = manualRanges.kdj.max;
+      } else {
+        minK = 0;
+        maxK = 100;
+        for (let i = view.startIdx; i <= view.endIdx; i++) {
+          const pt = indicators.kdj[i];
+          if (!pt) continue;
+          if (pt.j !== null) {
+            minK = Math.min(minK, pt.j);
+            maxK = Math.max(maxK, pt.j);
+          }
         }
+        const spanK = Math.max(20, maxK - minK);
+        minK -= spanK * 0.06;
+        maxK += spanK * 0.06;
       }
-      const spanK = Math.max(20, maxK - minK);
-      minK -= spanK * 0.06;
-      maxK += spanK * 0.06;
-      if (vScales.kdj !== 1) {
-        const baseMidK = (minK + maxK) / 2;
-        const scaledHalfK = Math.max(10, (maxK - minK) / 2) / vScales.kdj;
-        minK = baseMidK - scaledHalfK;
-        maxK = baseMidK + scaledHalfK;
-      }
-      if (vOffsets.kdj !== 0) {
-        const shiftK = vOffsets.kdj * (maxK - minK);
-        minK += shiftK;
-        maxK += shiftK;
-      }
+      lastRangesRef.current.kdj = { min: minK, max: maxK };
       const yKdj = (v: number) => kp.top + topPad + ((maxK - v) / (maxK - minK)) * innerH;
 
       // Reference lines 20 / 50 / 80 (only draw lines inside visible pane range)
@@ -1301,8 +1317,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     reviewEndIndex,
     focusBarIndex,
     isDark,
-    vScales,
-    vOffsets,
+    manualRanges,
   ]);
 
   const clearHideTimer = () => {
@@ -1394,9 +1409,14 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const rect = canvas.getBoundingClientRect();
       const y = e.clientY - rect.top;
       const dy = y - vDragState.current.startY;
-      const { pane, startScale } = vDragState.current;
-      const nextScale = clampVScale(startScale * Math.exp(-dy / 160));
-      setVScales((prev) => (prev[pane] === nextScale ? prev : { ...prev, [pane]: nextScale }));
+      const { pane, startRange } = vDragState.current;
+      if (Math.abs(dy) < 2) return;
+      const nextRange = scaleVerticalRange(startRange, Math.exp(-dy / 160), pane);
+      setManualRanges((prev) => {
+        const cur = prev[pane];
+        if (cur && cur.min === nextRange.min && cur.max === nextRange.max) return prev;
+        return { ...prev, [pane]: nextRange };
+      });
     };
     const onWindowUp = () => {
       vDragState.current.active = false;
@@ -1451,15 +1471,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       );
       setRightOffset(nextOffset);
 
-      const { startPane, startVOffset, startInnerH } = dragState.current;
-      if (
-        startPane &&
-        (Math.abs(vScales[startPane] - 1) > 0.001 || Math.abs(startVOffset) > 0.001)
-      ) {
-        const nextVOffset = clampVOffset(startVOffset + dy / Math.max(40, startInnerH));
-        setVOffsets((prev) =>
-          prev[startPane] === nextVOffset ? prev : { ...prev, [startPane]: nextVOffset }
-        );
+      const { startPane, startRange, startInnerH } = dragState.current;
+      if (startPane && startRange) {
+        const span = startRange.max - startRange.min;
+        const delta = (dy / Math.max(40, startInnerH)) * span;
+        const nextRange: VerticalRange = {
+          min: startRange.min + delta,
+          max: startRange.max + delta,
+        };
+        setManualRanges((prev) => {
+          const cur = prev[startPane];
+          if (cur && cur.min === nextRange.min && cur.max === nextRange.max) return prev;
+          return { ...prev, [startPane]: nextRange };
+        });
       }
     }
   };
@@ -1473,24 +1497,26 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     const axisPane = getScalePaneAt(x, y);
     if (axisPane) {
+      const currentRange = manualRanges[axisPane] ?? lastRangesRef.current[axisPane];
       vDragState.current = {
         active: true,
         pane: axisPane,
         startY: y,
-        startScale: vScales[axisPane],
+        startRange: { min: currentRange.min, max: currentRange.max },
       };
       setIsDraggingVScale(true);
       return;
     }
 
     const plotPane = getPlotPaneAt(x, y);
+    const lockedRange = plotPane ? manualRanges[plotPane.pane] : null;
     dragState.current = {
       active: true,
       startX: x,
       startY: y,
       startOffset: rightOffset,
       startPane: plotPane?.pane ?? null,
-      startVOffset: plotPane ? vOffsets[plotPane.pane] : 0,
+      startRange: lockedRange ? { min: lockedRange.min, max: lockedRange.max } : null,
       startInnerH: plotPane?.innerH ?? 100,
       moved: false,
     };
@@ -1525,8 +1551,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const axisPane = getScalePaneAt(e.clientX - rect.left, e.clientY - rect.top);
     if (axisPane) {
-      setVScales((prev) => ({ ...prev, [axisPane]: 1 }));
-      setVOffsets((prev) => ({ ...prev, [axisPane]: 0 }));
+      setManualRanges((prev) => (prev[axisPane] === null ? prev : { ...prev, [axisPane]: null }));
     }
   };
 
@@ -1559,8 +1584,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     width: size.width,
     panes: layout.panes,
     mainTopPad: layout.mainTopPad,
-    vScales,
-    vOffsets,
+    manualRanges,
     crosshairMode,
     onVisibleCountChange,
   });
@@ -1580,8 +1604,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     width: size.width,
     panes: layout.panes,
     mainTopPad: layout.mainTopPad,
-    vScales,
-    vOffsets,
+    manualRanges,
     crosshairMode,
     onVisibleCountChange,
   };
@@ -1665,10 +1688,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const axisPane = findAxisPane(x, y);
       if (axisPane) {
         const factor = e.deltaY > 0 ? 0.87 : 1.15;
-        setVScales((prev) => ({
-          ...prev,
-          [axisPane]: clampVScale(prev[axisPane] * factor),
-        }));
+        setManualRanges((prev) => {
+          const base = prev[axisPane] ?? lastRangesRef.current[axisPane];
+          return { ...prev, [axisPane]: scaleVerticalRange(base, factor, axisPane) };
+        });
         return;
       }
 
@@ -1750,17 +1773,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         const axisPane = findAxisPane(x, y);
         if (axisPane) {
           touchState.current.active = false;
+          const currentRange = zoomRef.current.manualRanges[axisPane] ?? lastRangesRef.current[axisPane];
           vTouchState.current = {
             active: true,
             pane: axisPane,
             startClientY: t.clientY,
-            startScale: zoomRef.current.vScales[axisPane],
+            startRange: { min: currentRange.min, max: currentRange.max },
           };
           return;
         }
 
         vTouchState.current.active = false;
         const plotPane = findPlotPane(x, y);
+        const lockedRange = plotPane ? zoomRef.current.manualRanges[plotPane.pane] : null;
         touchState.current = {
           active: true,
           startX: x,
@@ -1769,7 +1794,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           startClientY: t.clientY,
           startOffset: zoomRef.current.rightOffset,
           startPane: plotPane?.pane ?? null,
-          startVOffset: plotPane ? zoomRef.current.vOffsets[plotPane.pane] : 0,
+          startRange: lockedRange ? { min: lockedRange.min, max: lockedRange.max } : null,
           startInnerH: plotPane?.innerH ?? 100,
           moved: false,
         };
@@ -1791,9 +1816,14 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         e.preventDefault();
         const t = e.touches[0];
         const dy = t.clientY - vTouchState.current.startClientY;
-        const { pane, startScale } = vTouchState.current;
-        const nextScale = clampVScale(startScale * Math.exp(-dy / 160));
-        setVScales((prev) => (prev[pane] === nextScale ? prev : { ...prev, [pane]: nextScale }));
+        if (Math.abs(dy) < 2) return;
+        const { pane, startRange } = vTouchState.current;
+        const nextRange = scaleVerticalRange(startRange, Math.exp(-dy / 160), pane);
+        setManualRanges((prev) => {
+          const cur = prev[pane];
+          if (cur && cur.min === nextRange.min && cur.max === nextRange.max) return prev;
+          return { ...prev, [pane]: nextRange };
+        });
       } else if (e.touches.length === 1 && touchState.current.active) {
         e.preventDefault();
         const z = zoomRef.current;
@@ -1814,15 +1844,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
           );
           setRightOffset(nextOffset);
 
-          const { startPane, startVOffset, startInnerH } = touchState.current;
-          if (
-            startPane &&
-            (Math.abs(z.vScales[startPane] - 1) > 0.001 || Math.abs(startVOffset) > 0.001)
-          ) {
-            const nextVOffset = clampVOffset(startVOffset + dy / Math.max(40, startInnerH));
-            setVOffsets((prev) =>
-              prev[startPane] === nextVOffset ? prev : { ...prev, [startPane]: nextVOffset }
-            );
+          const { startPane, startRange, startInnerH } = touchState.current;
+          if (startPane && startRange) {
+            const span = startRange.max - startRange.min;
+            const delta = (dy / Math.max(40, startInnerH)) * span;
+            const nextRange: VerticalRange = {
+              min: startRange.min + delta,
+              max: startRange.max + delta,
+            };
+            setManualRanges((prev) => {
+              const cur = prev[startPane];
+              if (cur && cur.min === nextRange.min && cur.max === nextRange.max) return prev;
+              return { ...prev, [startPane]: nextRange };
+            });
           }
         }
       }
@@ -1912,7 +1946,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       />
       {(['main', 'macd', 'kdj'] as VerticalPaneKey[]).map((key) => {
         const pane = layout.panes[key];
-        if (!pane || (Math.abs(vScales[key] - 1) <= 0.001 && Math.abs(vOffsets[key]) <= 0.001)) {
+        if (!pane || manualRanges[key] === null) {
           return null;
         }
         return (
@@ -1923,11 +1957,10 @@ export const KlineChart: React.FC<KlineChartProps> = ({
             onTouchStart={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              setVScales((prev) => ({ ...prev, [key]: 1 }));
-              setVOffsets((prev) => ({ ...prev, [key]: 0 }));
+              setManualRanges((prev) => (prev[key] === null ? prev : { ...prev, [key]: null }));
             }}
-            title="恢复默认垂直缩放与位置（双击坐标轴也可恢复）"
-            aria-label="恢复默认垂直缩放与位置"
+            title="恢复自动缩放（双击坐标轴也可恢复）"
+            aria-label="恢复自动缩放"
             className="absolute right-1 z-10 inline-flex h-[18px] items-center justify-center rounded border border-blue-500/50 bg-white/95 px-1.5 text-[10px] font-medium leading-none text-blue-600 shadow-xs backdrop-blur-xs transition-colors hover:bg-blue-50 dark:border-blue-400/50 dark:bg-[#161b22]/95 dark:text-blue-400 dark:hover:bg-blue-500/15"
             style={{ top: Math.max(pane.top + 4, pane.bottom - 22) }}
           >
