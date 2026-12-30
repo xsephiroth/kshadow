@@ -49,6 +49,7 @@ export const ReviewSummary: React.FC<ReviewSummaryProps> = ({
       : v < 0
       ? 'text-emerald-600 dark:text-emerald-400'
       : 'text-slate-600 dark:text-slate-300';
+  const periodPnl = metrics.finalEquity - initialCapital;
 
   return (
     <div className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#161b22]">
@@ -89,44 +90,50 @@ export const ReviewSummary: React.FC<ReviewSummaryProps> = ({
       </div>
 
       {/* Key Metrics Strip */}
-      <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 border-b border-slate-200 sm:grid-cols-4 lg:grid-cols-7 lg:divide-y-0 dark:divide-slate-800 dark:border-slate-800">
-        <div className="px-4 py-3">
+      <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 border-b border-slate-200 sm:grid-cols-4 lg:grid-cols-8 lg:divide-y-0 dark:divide-slate-800 dark:border-slate-800">
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">总收益率</div>
-          <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${colorBySign(metrics.totalReturnPct)}`}>
+          <div className={`mt-1 font-mono text-base font-semibold tabular-nums xl:text-lg ${colorBySign(metrics.totalReturnPct)}`}>
             {formatSignedPct(metrics.totalReturnPct)}
           </div>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">同期标的涨跌</div>
-          <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${colorBySign(metrics.benchmarkReturnPct)}`}>
+          <div className={`mt-1 font-mono text-base font-semibold tabular-nums xl:text-lg ${colorBySign(metrics.benchmarkReturnPct)}`}>
             {formatSignedPct(metrics.benchmarkReturnPct)}
           </div>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">超额收益</div>
-          <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${colorBySign(metrics.alphaPct)}`}>
+          <div className={`mt-1 font-mono text-base font-semibold tabular-nums xl:text-lg ${colorBySign(metrics.alphaPct)}`}>
             {formatSignedPct(metrics.alphaPct)}
           </div>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-3 py-3 xl:px-4">
+          <div className="text-xs text-slate-500 dark:text-slate-400">当期收益</div>
+          <div className={`mt-1 font-mono text-base font-semibold tabular-nums xl:text-lg ${colorBySign(periodPnl)}`}>
+            {formatSignedCurrency(periodPnl)}
+          </div>
+        </div>
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">期末总资产</div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
+          <div className="mt-1 font-mono text-base font-semibold tabular-nums xl:text-lg">
             {formatCurrency(metrics.finalEquity)}
           </div>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">最大回撤</div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+          <div className="mt-1 font-mono text-base font-semibold tabular-nums text-emerald-600 xl:text-lg dark:text-emerald-400">
             -{metrics.maxDrawdownPct.toFixed(2)}%
           </div>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">卖出胜率</div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
+          <div className="mt-1 font-mono text-base font-semibold tabular-nums xl:text-lg">
             {metrics.sellCount > 0 ? `${metrics.winRatePct.toFixed(1)}%` : '--'}
           </div>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-3 py-3 xl:px-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">盈亏比 / 手续费</div>
           <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
             {metrics.profitLossRatio !== null ? metrics.profitLossRatio.toFixed(2) : '--'}
