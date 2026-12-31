@@ -654,42 +654,81 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       }
       if (isModalOpen) return;
       const target = e.target as HTMLElement | null;
-      if (
+      const isTextEditable =
         target &&
-        (target.tagName === 'INPUT' ||
+        ((target.tagName === 'INPUT' &&
+          !['range', 'button', 'checkbox', 'radio'].includes(
+            (target as HTMLInputElement).type.toLowerCase()
+          )) ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
+          target.isContentEditable);
+      if (isTextEditable) {
         return;
       }
-      if (e.key === '1') setRatio(0.25);
-      else if (e.key === '2') setRatio(0.5);
-      else if (e.key === '3') setRatio(0.75);
-      else if (e.key === '4') setRatio(1);
-      else if (e.key === '+' || e.key === '=') {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const numLockOn =
+        typeof e.getModifierState === 'function' ? e.getModifierState('NumLock') : true;
+      const k = e.key;
+      const c = e.code;
+      const kc = e.keyCode;
+      if (
+        !e.shiftKey &&
+        (k === '1' || k === '１' || c === 'Digit1' || (numLockOn && c === 'Numpad1') || kc === 49)
+      ) {
+        e.preventDefault();
+        setRatio(0.25);
+        return;
+      }
+      if (
+        !e.shiftKey &&
+        (k === '2' || k === '２' || c === 'Digit2' || (numLockOn && c === 'Numpad2') || kc === 50)
+      ) {
+        e.preventDefault();
+        setRatio(0.5);
+        return;
+      }
+      if (
+        !e.shiftKey &&
+        (k === '3' || k === '３' || c === 'Digit3' || (numLockOn && c === 'Numpad3') || kc === 51)
+      ) {
+        e.preventDefault();
+        setRatio(0.75);
+        return;
+      }
+      if (
+        !e.shiftKey &&
+        (k === '4' || k === '４' || c === 'Digit4' || (numLockOn && c === 'Numpad4') || kc === 52)
+      ) {
+        e.preventDefault();
+        setRatio(1);
+        return;
+      }
+
+      if (k === '+' || k === '=') {
         setVisibleCount((v) =>
           Math.max(12, Math.min(v - 4, Math.round(v * 0.82)))
         );
-      } else if (e.key === '-' || e.key === '_') {
+      } else if (k === '-' || k === '_') {
         setVisibleCount((v) =>
           Math.min(300, Math.max(v + 4, Math.round(v * 1.22)))
         );
       } else if (!isFinished) {
-        if (e.key === 'b' || e.key === 'B') {
+        if (k === 'b' || k === 'B' || k === 'ArrowUp' || c === 'ArrowUp') {
           e.preventDefault();
           handleBuy();
-        } else if (e.key === 's' || e.key === 'S') {
+        } else if (k === 's' || k === 'S' || k === 'ArrowDown' || c === 'ArrowDown') {
           e.preventDefault();
           handleSell();
-        } else if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
+        } else if (k === ' ' || k === 'Enter' || k === 'ArrowRight' || c === 'ArrowRight') {
           e.preventDefault();
           handleSkip();
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [mobileInfoOpen, isModalOpen, isFinished, handleBuy, handleSell, handleSkip, visibleBars.length]);
 
   const activeMetrics = useMemo(
@@ -999,6 +1038,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       const nextVis = minSlots + maxSlots - Number(e.target.value);
                       setVisibleCount(Math.max(minSlots, Math.min(maxSlots, nextVis)));
                     }}
+                    onPointerUp={(e) => e.currentTarget.blur()}
                     title="拖动调整 K 线显示大小"
                     aria-label="调整K线大小"
                     className="hidden h-1 w-16 cursor-pointer accent-red-600 md:block"
@@ -1142,7 +1182,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     : statusMessage}
                 </span>
                 <span className="hidden shrink-0 font-mono text-[11px] text-slate-400 md:inline">
-                  快捷键: B 买入 · S 卖出 · Space 跳过 · 1-4 仓位
+                  快捷键: B/↑ 买入 · S/↓ 卖出 · Space/→ 下一日 · 1-4 仓位
                 </span>
               </div>
 
@@ -1151,10 +1191,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                 {/* Position ratio selector */}
                 <div className="flex w-full items-center gap-3 sm:w-auto">
                   <div className="grid w-full grid-cols-4 gap-1 rounded-md bg-slate-100 p-1 sm:flex sm:w-auto sm:items-center dark:bg-[#0d1117]">
-                    {RATIOS.map((r) => (
+                    {RATIOS.map((r, idx) => (
                       <button
                         key={r.value}
                         onClick={() => setRatio(r.value)}
+                        title={`${r.label} (快捷键 ${idx + 1})`}
                         className={`rounded px-2 py-1.5 text-center text-xs font-medium transition-colors whitespace-nowrap sm:px-3 ${
                           ratio === r.value
                             ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
