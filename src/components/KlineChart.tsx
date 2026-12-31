@@ -496,15 +496,34 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     if (view.count === 0 || !layout.panes.main || layout.plotW <= 20 || layout.totalH <= 40) return;
 
+    const dprX = pixelW / size.width;
+    const dprY = pixelH / size.height;
     const { plotW, totalH, rightAxisW: axisW, panes } = layout;
     const axisLabelMaxW = Math.max(24, axisW - 10);
     const axisBadgeTextMaxW = Math.max(24, axisW - 10);
     const mainPane = layout.panes.main;
     const slotCount = Math.max(1, view.clampedVis);
     const stepX = plotW / slotCount;
-    const barW = Math.max(1.5, Math.min(38, stepX * 0.72));
     const xAt = (globalIdx: number) =>
       LEFT_PAD + (globalIdx - view.startSlot + 0.5) * stepX;
+
+    // Integer device-pixel bar geometry so wicks are ALWAYS dead-center inside bodies at any zoom/DPR
+    const wickPx = Math.max(1, Math.round(dprX));
+    const wickOffsetPx = Math.floor(wickPx / 2);
+    const rawBodyPx = Math.max(
+      wickPx,
+      Math.min(Math.round(38 * dprX), Math.floor(stepX * 0.72 * dprX))
+    );
+    const bodyPx = rawBodyPx > wickPx && rawBodyPx % 2 !== wickPx % 2 ? rawBodyPx - 1 : rawBodyPx;
+    const bodyOffsetPx = Math.floor(bodyPx / 2);
+    const rawHistPx = Math.max(
+      wickPx,
+      Math.min(Math.round(14 * dprX), Math.floor(stepX * 0.5 * dprX))
+    );
+    const histPx = rawHistPx > wickPx && rawHistPx % 2 !== wickPx % 2 ? rawHistPx - 1 : rawHistPx;
+    const histOffsetPx = Math.floor(histPx / 2);
+    const xCenterPx = (globalIdx: number) => Math.round(xAt(globalIdx) * dprX);
+    const xSnap = (globalIdx: number) => (xCenterPx(globalIdx) - wickOffsetPx + wickPx / 2) / dprX;
 
     // 1. Subtle shade for post-training future bars in Review mode
     if (reviewEndIndex !== null && reviewEndIndex < view.endIdx) {
@@ -528,7 +547,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
     for (let i = view.startIdx; i <= view.endIdx; i++) {
       if ((i - view.startIdx) % labelStep === 0 || i === view.endIdx) {
         if (i !== view.endIdx && view.endIdx - i < labelStep * 0.45) continue;
-        const x = Math.round(xAt(i)) + 0.5;
+        const x = xSnap(i);
         ctx.strokeStyle = palette.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -658,7 +677,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       for (let i = view.startIdx; i <= view.endIdx; i++) {
         const val = series[i];
         if (val === null || val === undefined) continue;
-        const x = xAt(i);
+        const x = xSnap(i);
         const y = yPrice(val);
         if (!started) {
           ctx.moveTo(x, y);
@@ -670,51 +689,53 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.stroke();
     }
 
-    // Draw Candlesticks
-    for (let i = view.startIdx; i <= view.endIdx; i++) {
+    // Draw Candlesticks (pure device-pixel rect fills for razor-sharp aligned wicks & bodies)
+    const minBodyPx = Math.max(1, Math.round(dprY));
+    const getBarColor = (i: number) => {
       const b = bars[i];
-      const x = xAt(i);
       const isUp = b.close > b.open;
       const isFlat = b.close === b.open;
       const prevClose = i > 0 ? bars[i - 1].close : b.open;
-      const color = isFlat
+      return isFlat
         ? b.close >= prevClose
           ? palette.up
           : palette.down
         : isUp
         ? palette.up
         : palette.down;
+    };
 
-      const yHigh = yPrice(b.high);
-      const yLow = yPrice(b.low);
-      const yOpen = yPrice(b.open);
-      const yClose = yPrice(b.close);
+    if (focusBarIndex !== null && focusBarIndex >= view.startIdx && focusBarIndex <= view.endIdx) {
+      const fx = xSnap(focusBarIndex);
+      ctx.fillStyle = isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.18)';
+      ctx.fillRect(fx - stepX / 2, mainPane.top, stepX, totalH - mainPane.top);
+    }
 
-      // Highlight band for focused/hovered trade date
-      if (i === focusBarIndex) {
-        ctx.fillStyle = isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.18)';
-        ctx.fillRect(x - stepX / 2, mainPane.top, stepX, totalH - mainPane.top);
-      }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (let i = view.startIdx; i <= view.endIdx; i++) {
+      const b = bars[i];
+      const cxPx = xCenterPx(i);
+      const color = getBarColor(i);
+      const topPx = Math.round(yPrice(b.high) * dprY);
+      const botPx = Math.round(yPrice(b.low) * dprY);
+      const y1Px = Math.round(yPrice(b.open) * dprY);
+      const y2Px = Math.round(yPrice(b.close) * dprY);
+      const bodyTopPx = Math.min(y1Px, y2Px);
+      const bodyHPx = Math.max(minBodyPx, Math.abs(y2Px - y1Px));
 
-      // Wick
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      const wickX = Math.round(x) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(wickX, yHigh);
-      ctx.lineTo(wickX, yLow);
-      ctx.stroke();
-
-      // Body
-      const bodyTop = Math.min(yOpen, yClose);
-      const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
       ctx.fillStyle = color;
-      if (isUp && barW >= 4) {
-        // Solid crisp A-share red bullish body (with slightly cleaner contrast)
-        ctx.fillRect(x - barW / 2, bodyTop, barW, bodyH);
-      } else {
-        ctx.fillRect(x - barW / 2, bodyTop, barW, bodyH);
-      }
+      // Wick (exact center column)
+      ctx.fillRect(cxPx - wickOffsetPx, topPx, wickPx, Math.max(1, botPx - topPx));
+      // Body (same odd/even parity as wickPx -> exact symmetric alignment)
+      ctx.fillRect(cxPx - bodyOffsetPx, bodyTopPx, bodyPx, bodyHPx);
+    }
+    ctx.restore();
+
+    for (let i = view.startIdx; i <= view.endIdx; i++) {
+      const x = xSnap(i);
+      const yHigh = yPrice(bars[i].high);
+      const yLow = yPrice(bars[i].low);
 
       // Draw trade markers (B / S)
       const barTrades = tradesByBar.get(i);
@@ -751,7 +772,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     // Training start marker pinned to the bottom strip of the main K-line pane (never overlaps candles)
     if (trainingStartIndex >= view.startIdx && trainingStartIndex <= view.endIdx) {
-      const sx = xAt(trainingStartIndex);
+      const sx = xSnap(trainingStartIndex);
 
       ctx.save();
       const labelText = '起点';
@@ -760,7 +781,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       const pillH = 15;
       const pillX = Math.max(LEFT_PAD, Math.min(LEFT_PAD + plotW - pillW, sx - pillW / 2));
       const pillY = mainPane.bottom - pillH - 2;
-      const pointerX = Math.max(pillX + 4, Math.min(pillX + pillW - 4, Math.round(sx) + 0.5));
+      const pointerX = Math.max(pillX + 4, Math.min(pillX + pillW - 4, sx));
       const radius = 3;
 
       // Solid soft-tinted pill so moving averages behind it do not bleed through
@@ -895,15 +916,19 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       }
       const yVol = (v: number) => vp.bottom - 4 - (v / maxVol) * vInnerH;
 
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const volBasePx = Math.round((vp.bottom - 4) * dprY);
       for (let i = view.startIdx; i <= view.endIdx; i++) {
         const b = bars[i];
-        const x = xAt(i);
+        const cxPx = xCenterPx(i);
         const prevClose = i > 0 ? bars[i - 1].close : b.open;
         const isUp = b.close > b.open || (b.close === b.open && b.close >= prevClose);
-        const h = Math.max(1, (b.volume / maxVol) * vInnerH);
+        const hPx = Math.max(1, Math.round((b.volume / maxVol) * vInnerH * dprY));
         ctx.fillStyle = isUp ? `${palette.up}cc` : `${palette.down}cc`;
-        ctx.fillRect(x - barW / 2, vp.bottom - 4 - h, barW, h);
+        ctx.fillRect(cxPx - bodyOffsetPx, volBasePx - hPx, bodyPx, hPx);
       }
+      ctx.restore();
 
       // VOL MA5 & MA10
       const drawVolLine = (series: (number | null)[], color: string) => {
@@ -914,7 +939,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         for (let i = view.startIdx; i <= view.endIdx; i++) {
           const val = series[i];
           if (val === null) continue;
-          const x = xAt(i);
+          const x = xSnap(i);
           const y = yVol(val);
           if (!started) {
             ctx.moveTo(x, y);
@@ -1022,15 +1047,20 @@ export const KlineChart: React.FC<KlineChartProps> = ({
       ctx.rect(LEFT_PAD, mp.top + topPad - 2, plotW, innerH + 4);
       ctx.clip();
 
-      // MACD Histogram bars
+      // MACD Histogram bars (device-pixel snapped to the same column center as K-lines)
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const zeroPx = Math.round(zeroY * dprY);
       for (let i = view.startIdx; i <= view.endIdx; i++) {
         const val = indicators.macd[i]?.macd ?? 0;
-        const x = xAt(i);
-        const y = yMacd(val);
-        const histW = Math.max(1.2, Math.min(14, barW * 0.65));
+        const cxPx = xCenterPx(i);
+        const yPx = Math.round(yMacd(val) * dprY);
+        const topPx = Math.min(zeroPx, yPx);
+        const hPx = Math.max(1, Math.abs(yPx - zeroPx));
         ctx.fillStyle = val >= 0 ? palette.up : palette.down;
-        ctx.fillRect(x - histW / 2, Math.min(zeroY, y), histW, Math.max(1, Math.abs(y - zeroY)));
+        ctx.fillRect(cxPx - histOffsetPx, topPx, histPx, hPx);
       }
+      ctx.restore();
 
       // DIF & DEA lines
       const drawMacdLine = (field: 'dif' | 'dea', color: string) => {
@@ -1041,7 +1071,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         for (let i = view.startIdx; i <= view.endIdx; i++) {
           const val = indicators.macd[i]?.[field];
           if (val === null || val === undefined) continue;
-          const x = xAt(i);
+          const x = xSnap(i);
           const y = yMacd(val);
           if (!started) {
             ctx.moveTo(x, y);
@@ -1174,7 +1204,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         for (let i = view.startIdx; i <= view.endIdx; i++) {
           const val = indicators.kdj[i]?.[field];
           if (val === null || val === undefined) continue;
-          const x = xAt(i);
+          const x = xSnap(i);
           const y = yKdj(val);
           if (!started) {
             ctx.moveTo(x, y);
@@ -1249,7 +1279,7 @@ export const KlineChart: React.FC<KlineChartProps> = ({
 
     // 8. Synchronized crosshair overlay
     if (hoverIdx !== null && hoverIdx >= view.startIdx && hoverIdx <= view.endIdx) {
-      const cx = Math.round(xAt(hoverIdx)) + 0.5;
+      const cx = xSnap(hoverIdx);
       ctx.save();
       ctx.strokeStyle = palette.crosshair;
       ctx.setLineDash([4, 3]);
