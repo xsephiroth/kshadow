@@ -743,9 +743,14 @@ export const KlineChart: React.FC<KlineChartProps> = ({
         for (let k = 0; k < barTrades.length; k++) {
           const t = barTrades[k];
           const isBuy = t.side === 'buy';
-          const markerY = isBuy
-            ? Math.min(mainPane.bottom - 10, yLow + 13 + k * 15)
-            : Math.max(mainPane.top + mainTopPad + 6, yHigh - 13 - k * 15);
+          const rawMarkerY = isBuy
+            ? yLow + 13 + k * 15
+            : yHigh - 13 - k * 15;
+          const markerY = manualRanges.main
+            ? rawMarkerY
+            : isBuy
+            ? Math.min(mainPane.bottom - 10, rawMarkerY)
+            : Math.max(mainPane.top + mainTopPad + 6, rawMarkerY);
           ctx.fillStyle = isBuy ? palette.up : palette.down;
           ctx.beginPath();
           if (isBuy) {
